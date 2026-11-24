@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="icon" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0f2744">
 <meta name="apple-mobile-web-app-title" content="Flow Suite">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -342,7 +344,7 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
     </div>
     <div class="prot-sec">Itens</div>
     <div class="tbl-wrap"><table class="dtbl" id="scItensTbl">
-      <thead><tr><th>#</th><th>Código (busque no cadastro)</th><th style="min-width:230px">Descrição *</th><th style="min-width:230px">Formato / especificação</th><th>Un.</th><th>Qtd. *</th><th>Peso (kg)</th><th>Desenho</th><th></th></tr></thead>
+      <thead><tr><th>#</th><th>Código (busque no cadastro)</th><th style="min-width:230px">Descrição *</th><th style="min-width:230px">Formato / especificação</th><th>Un.</th><th>Qtd. *</th><th>Peso (kg)</th><th>Desenho</th><th style="min-width:200px">Observação</th><th></th></tr></thead>
       <tbody id="scItensBody"></tbody>
     </table></div>
     <div style="margin-top:10px"><span class="btn" onclick="scAddLinha()">➕ Adicionar item</span> <span class="espec" style="margin-left:8px">Digite parte do código ou do nome (ex.: <b>M CH 3/8</b>) e escolha o material. Sem cadastro? Digite a descrição mesmo — Suprimentos cadastra depois.</span></div>
@@ -690,6 +692,7 @@ function scLinhaHTML(i = {}){
     <td><input class="edit-input" data-f="quantidade" type="number" min="0" step="any" value="${i.quantidade ?? ''}" style="width:84px" oninput="scPeso(this.closest('tr'))"></td>
     <td class="sc-peso" style="white-space:nowrap;font-size:12px"><input type="hidden" data-f="peso_unitario_kg" value="${i.peso_unitario_kg ?? ''}"><span></span></td>
     <td><input class="edit-input txt" data-f="desenho" value="${esc(i.desenho || '')}" style="width:100px"></td>
+    <td><input class="edit-input txt" data-f="observacao" value="${esc(i.observacao || '')}" placeholder="complemento do item" style="width:100%"></td>
     <td><span class="btn" title="Remover item" onclick="this.closest('tr').remove();scNumerar();scPesoTotal()">✕</span></td></tr>`;
 }
 function scNumerar(){ document.querySelectorAll('#scItensBody .sc-n').forEach((td, k) => td.textContent = k + 1); }
@@ -761,9 +764,9 @@ function abrirSC(id){
     ${s.status === 'cancelada' ? `<p class="det-txt err"><b>Cancelada:</b> ${esc(s.motivo || '')}</p>` : ''}
     ${s.aprovador_nome && !['recusada', 'cancelada'].includes(s.status) ? `<p class="det-txt"><b>Aprovada por:</b> ${esc(s.aprovador_nome)} em ${fmtData(s.aprovado_em)}</p>` : ''}
     <div class="tbl-wrap"><table class="dtbl">
-      <thead><tr><th>#</th><th>Código</th><th>Descrição</th><th>Especificação</th><th>Un.</th><th class="r">Solicitado</th><th class="r">Em OC</th><th class="r">A comprar</th><th class="r">Peso (kg)</th><th>Desenho</th></tr></thead>
+      <thead><tr><th>#</th><th>Código</th><th>Descrição</th><th>Especificação</th><th>Un.</th><th class="r">Solicitado</th><th class="r">Em OC</th><th class="r">A comprar</th><th class="r">Peso (kg)</th><th>Desenho</th><th>Observação</th></tr></thead>
       <tbody>${s.sc_itens.map(i => `<tr><td>${i.item_seq}</td><td>${i.material_id ? `<b style="font-family:monospace">${esc(i.codigo || '')}</b>` : (i.codigo ? esc(i.codigo) : badge('sem cadastro', 'st-amber'))}</td><td><b>${esc(i.descricao)}</b></td><td class="desc-cell" title="${esc(i.especificacao || '')}">${esc(i.especificacao || '')}</td><td>${esc(i.unidade)}</td>
-        <td class="r">${fmtNum(i.quantidade)}</td><td class="r">${fmtNum(i.quantidade_em_oc)}</td><td class="r"><b>${fmtNum(Math.max(0, i.quantidade - i.quantidade_em_oc))}</b></td><td class="r">${i.peso_unitario_kg != null ? fmtNum(i.peso_unitario_kg * i.quantidade, 1) : ''}</td><td>${esc(i.desenho || '')}</td></tr>`).join('')}</tbody>
+        <td class="r">${fmtNum(i.quantidade)}</td><td class="r">${fmtNum(i.quantidade_em_oc)}</td><td class="r"><b>${fmtNum(Math.max(0, i.quantidade - i.quantidade_em_oc))}</b></td><td class="r">${i.peso_unitario_kg != null ? fmtNum(i.peso_unitario_kg * i.quantidade, 1) : ''}</td><td>${esc(i.desenho || '')}</td><td class="desc-cell" title="${esc(i.observacao || '')}">${esc(i.observacao || '')}</td></tr>`).join('')}</tbody>
     </table></div>
     ${s.sc_itens.some(i => i.peso_unitario_kg != null) ? `<p class="det-txt"><b>Peso teórico total:</b> ${fmtNum(s.sc_itens.reduce((a, i) => a + (i.peso_unitario_kg != null ? i.peso_unitario_kg * i.quantidade : 0), 0), 1)} kg <span class="espec">(calculado pela medida e pela densidade; confira com o certificado/balança)</span></p>` : ''}
     ${ocsDaSC.length ? `<p class="det-txt"><b>Ordens de compra:</b> ${ocsDaSC.map(o => `<a href="#" onclick="event.preventDefault();fecharModal('modalSCDet');abrirOC(${o.id})">OC ${numStr(o.numero)}</a>`).join(' · ')}</p>` : ''}
