@@ -601,7 +601,7 @@ async function renderHome(){
       <input type="file" id="inputImportarFornecedor" accept=".xlsx" style="display:none" onchange="onArquivoFornecedorSelecionado(this)">
     </div>
     <div class="search-row">
-      <input class="main" id="buscaRapida" placeholder="🔍 Buscar por SC ou O.C. (ex: 35198 ou 1429)..." onkeydown="if(event.key==='Enter') buscarPorScOuOc()">
+      <input class="main" id="buscaRapida" placeholder="🔍 Buscar por SC, O.C. ou descrição (ex: 35198, 1429 ou disco)..." onkeydown="if(event.key==='Enter') buscarPorScOuOc()">
       <span class="btn btn-primary" onclick="buscarPorScOuOc()">Buscar</span>
     </div>
     <div class="cards-pedidos" id="cardsPedidos"><div class="empty">Carregando pedidos...</div></div>`;
@@ -679,17 +679,24 @@ async function buscarPorScOuOc(){
   // remove qualquer caractere que não seja letra/número/ponto/traço antes de
   // colocar no filtro .or() -- evita que vírgula/parêntese quebrem a sintaxe
   // do PostgREST (ou façam a busca se comportar de um jeito inesperado).
-  const termoSeguro = termo.replace(/[^a-zA-Z0-9.\-]/g, '');
-  if (!termoSeguro){ showMsg('Digite um SC ou O.C. válido pra buscar.', false); return; }
+  // a busca vale também pra descrição, código, fornecedor, requisitante e NF
+  // (ex.: chegou "disco" sem O.C. -> descobre em qual pedido ele está). Várias
+  // palavras = todas precisam aparecer (cada palavra em qualquer um dos campos).
+  const palavras = termo.split(/\s+/).map(p => p.replace(/[^\p{L}\p{N}.\-\/]/gu, '')).filter(Boolean);
+  const termoSeguro = palavras.join(' ');
+  if (!palavras.length){ showMsg('Digite um SC, O.C. ou parte da descrição pra buscar.', false); return; }
 
   VISAO = 'busca'; PEDIDO_ATUAL = null; TERMO_BUSCA_ATUAL = termo;
   renderNav();
   document.getElementById('content').innerHTML = `<div class="empty">Buscando...</div>`;
   try {
     const itens = await buscarItensCompletos(q => {
-      const partes = [`oc.ilike.%${termoSeguro}%`];
-      if (/^\d+$/.test(termoSeguro)) partes.push(`sc.eq.${termoSeguro}`);
-      return q.or(partes.join(','));
+      palavras.forEach(p => {
+        const partes = ['oc', 'descricao', 'codigo_produto', 'fornecedor', 'requisitante', 'nf', 'nf_sistema', 'pedido_bruto'].map(c => `${c}.ilike.%${p}%`);
+        if (/^\d+$/.test(p)) partes.push(`sc.eq.${p}`);
+        q = q.or(partes.join(','));
+      });
+      return q;
     });
     renderDetalhe(itens);
   } catch (err) {
