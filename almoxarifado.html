@@ -601,7 +601,7 @@ async function renderHome(){
       <input type="file" id="inputImportarFornecedor" accept=".xlsx" style="display:none" onchange="onArquivoFornecedorSelecionado(this)">
     </div>
     <div class="search-row">
-      <input class="main" id="buscaRapida" placeholder="🔍 Buscar por SC, O.C. ou descrição (ex: 35198, 1429 ou disco)..." onkeydown="if(event.key==='Enter') buscarPorScOuOc()">
+      <input class="main" id="buscaRapida" style="flex:0 1 480px" placeholder="🔍 Buscar por SC, O.C. ou descrição (ex: 35198, 1429 ou disco)..." onkeydown="if(event.key==='Enter') buscarPorScOuOc()">
       <input id="buscaOc" placeholder="Nº da O.C." title="Só a ordem de compra com esse número (exato)" style="width:130px" onkeydown="if(event.key==='Enter') buscarPorScOuOc()">
       <input id="buscaSc" placeholder="Nº da SC" title="Só a SC com esse número (exato)" style="width:120px" onkeydown="if(event.key==='Enter') buscarPorScOuOc()">
       <span class="btn btn-primary" onclick="buscarPorScOuOc()">Buscar</span>
