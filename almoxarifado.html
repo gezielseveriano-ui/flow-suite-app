@@ -602,6 +602,8 @@ async function renderHome(){
     </div>
     <div class="search-row">
       <input class="main" id="buscaRapida" placeholder="🔍 Buscar por SC, O.C. ou descrição (ex: 35198, 1429 ou disco)..." onkeydown="if(event.key==='Enter') buscarPorScOuOc()">
+      <input id="buscaOc" placeholder="Nº da O.C." title="Só a ordem de compra com esse número (exato)" style="width:130px" onkeydown="if(event.key==='Enter') buscarPorScOuOc()">
+      <input id="buscaSc" placeholder="Nº da SC" title="Só a SC com esse número (exato)" style="width:120px" onkeydown="if(event.key==='Enter') buscarPorScOuOc()">
       <span class="btn btn-primary" onclick="buscarPorScOuOc()">Buscar</span>
     </div>
     <div class="cards-pedidos" id="cardsPedidos"><div class="empty">Carregando pedidos...</div></div>`;
@@ -675,25 +677,27 @@ async function abrirSemPedido(){
 
 async function buscarPorScOuOc(){
   const termo = document.getElementById('buscaRapida').value.trim();
-  if (!termo) return;
-  // remove qualquer caractere que não seja letra/número/ponto/traço antes de
-  // colocar no filtro .or() -- evita que vírgula/parêntese quebrem a sintaxe
-  // do PostgREST (ou façam a busca se comportar de um jeito inesperado).
-  // a busca vale também pra descrição, código, fornecedor, requisitante e NF
-  // (ex.: chegou "disco" sem O.C. -> descobre em qual pedido ele está). Várias
-  // palavras = todas precisam aparecer (cada palavra em qualquer um dos campos).
+  const ocEx = (document.getElementById('buscaOc')?.value || '').trim().replace(/[^\p{L}\p{N}.\-\/]/gu, '');
+  const scEx = (document.getElementById('buscaSc')?.value || '').trim().replace(/\D/g, '');
+  // palavras do campo geral: sem caractere que quebre o filtro .or() do PostgREST.
+  // Palavra só de número busca SÓ em SC/O.C. (senão 3196 traria também desenho
+  // T-073196-1); palavra com letra busca na descrição, código, fornecedor,
+  // requisitante e NF. Várias palavras = todas precisam aparecer.
   const palavras = termo.split(/\s+/).map(p => p.replace(/[^\p{L}\p{N}.\-\/]/gu, '')).filter(Boolean);
-  const termoSeguro = palavras.join(' ');
-  if (!palavras.length){ showMsg('Digite um SC, O.C. ou parte da descrição pra buscar.', false); return; }
+  if (!palavras.length && !ocEx && !scEx){ showMsg('Digite um SC, O.C. ou parte da descrição pra buscar.', false); return; }
 
-  VISAO = 'busca'; PEDIDO_ATUAL = null; TERMO_BUSCA_ATUAL = termo;
+  VISAO = 'busca'; PEDIDO_ATUAL = null;
+  TERMO_BUSCA_ATUAL = [ocEx && `O.C. ${ocEx}`, scEx && `SC ${scEx}`, termo].filter(Boolean).join(' · ');
   renderNav();
   document.getElementById('content').innerHTML = `<div class="empty">Buscando...</div>`;
   try {
     const itens = await buscarItensCompletos(q => {
+      if (ocEx) q = q.eq('oc', ocEx);          // O.C. exata (não traz 31960 nem desenho com 3196)
+      if (scEx) q = q.eq('sc', Number(scEx));  // SC exata
       palavras.forEach(p => {
-        const partes = ['oc', 'descricao', 'codigo_produto', 'fornecedor', 'requisitante', 'nf', 'nf_sistema', 'pedido_bruto'].map(c => `${c}.ilike.%${p}%`);
-        if (/^\d+$/.test(p)) partes.push(`sc.eq.${p}`);
+        const partes = /^\d+$/.test(p)
+          ? [`oc.ilike.%${p}%`, `sc.eq.${p}`]
+          : ['oc', 'descricao', 'codigo_produto', 'fornecedor', 'requisitante', 'nf', 'nf_sistema', 'pedido_bruto'].map(c => `${c}.ilike.%${p}%`);
         q = q.or(partes.join(','));
       });
       return q;
@@ -730,6 +734,8 @@ function renderDetalhe(itens){
   content.innerHTML = `
     <div class="search-row">
       <input class="main" id="filtroPrincipal" placeholder="🔍 Filtrar por SC, item, código, descrição, fornecedor, requisitante, NF..." oninput="aplicarFiltros()">
+      <input id="filtroOc" placeholder="Nº da O.C." title="Só a O.C. com esse número (exato)" style="width:110px" oninput="aplicarFiltros()">
+      <input id="filtroSc" placeholder="Nº da SC" title="Só a SC com esse número (exato)" style="width:100px" oninput="aplicarFiltros()">
       <select id="filtroStatus" onchange="aplicarFiltros()">
         <option value="">Status: todos</option>
         <option value="pendente">Pendente</option>
@@ -783,7 +789,11 @@ function aplicarFiltros(){
   const statusF = document.getElementById('filtroStatus').value;
   const familiaF = document.getElementById('filtroFamilia').value;
   const sitOcF = document.getElementById('filtroSitOc').value;
+  const ocF = document.getElementById('filtroOc').value.trim().toLowerCase();
+  const scF = document.getElementById('filtroSc').value.trim();
   const itens = TODOS_ITENS.filter(it => {
+    if (ocF && String(it.oc || '').trim().toLowerCase() !== ocF) return false;
+    if (scF && String(it.sc) !== scF) return false;
     if (statusF === 'pausado' ? !it.pausado : (statusF && it.status_recebimento !== statusF)) return false;
     const fam = (it.familia || '').trim();
     if (familiaF === '__sem' ? fam : (familiaF && fam !== familiaF)) return false;
