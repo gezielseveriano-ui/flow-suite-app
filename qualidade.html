@@ -1928,6 +1928,16 @@ async function processarResultadoLeitura(j, nomeArq, alvoId){
   return processarLeituraCert(j, nomeArq, alvoId);
 }
 
+// fornecedores de fixação (Target Fix, Mega Parafusos...) mandam dezenas de certificados por NF: o almoxarife não lança
+// cada nº. Aqui acha a linha do protocolo pela O.C. + NF escritas no certificado e cria o nº sozinho.
+async function acharLinhaProtocoloPorOcNf(oc, nf){
+  const ocN = soDigitos(oc), nfN = soDigitos(nf).replace(/^0+/, '');
+  if (!ocN || !nfN) return null;
+  const { data } = await sb.from('protocolos_nf_itens').select('id, oc, nf, fornecedor, pedido').eq('oc', ocN);
+  const achadas = (data || []).filter(l => soDigitos(l.nf).replace(/^0+/, '') === nfN);
+  return achadas.length ? achadas[0] : null;
+}
+
 // resultado da leitura (PDF enviado pela tela ou lido na caixa de entrada) -> grava no banco e, se já der, arquiva
 async function processarLeituraCert(j, nomeArq, alvoId){
   const c = j.campos || {};
@@ -1947,6 +1957,17 @@ async function processarLeituraCert(j, nomeArq, alvoId){
     }
   }
   if (alvo && alvoId != null && chaves.length && !chaves.includes(chaveCert(alvo.numero))) aviso = 'conferir';
+  // ninguém lançou este nº, mas o certificado traz O.C. + NF: liga na linha do protocolo e lança o nº automaticamente
+  let ligadoAuto = null;
+  if (!alvo && c.certificado && c.oc && c.nf){
+    const linha = await acharLinhaProtocoloPorOcNf(c.oc, c.nf);
+    if (linha){
+      const idNovo = await gravarCert({ numero: c.certificado, protocolo_item_id: linha.id, oc: linha.oc, nf: linha.nf, pedido: linha.pedido || null, fornecedor: linha.fornecedor || null, leitura_status: 'conferir' }, null);
+      alvo = { id: idNovo, numero: c.certificado, nf: linha.nf, pedido: linha.pedido || null, oc: linha.oc };
+      CERTS.push({ ...alvo, arquivo: null });
+      ligadoAuto = linha;
+    }
+  }
   if (!alvo && !c.certificado) return `${nomeArq}: não consegui ler o nº do certificado (o PDF continua na caixa de entrada)`;
   const status = aviso === 'conferir' || !c.certificado || nCampos < 3 ? 'conferir' : 'lido';
   const dados = { ...lido, leitura_status: status, lido_em: new Date().toISOString() };
@@ -1957,7 +1978,7 @@ async function processarLeituraCert(j, nomeArq, alvoId){
   if (itemDb) dados.item_databook = itemDb;
   if (alvo){
     await gravarCert(dados, alvo.id);
-    let msg = `${alvo.numero}: ${status === 'lido' ? 'lido e ligado à NF ' + (alvo.nf || '—') : 'lido, conferir os campos'}`;
+    let msg = `${alvo.numero}: ${ligadoAuto ? `nº lançado sozinho na NF ${alvo.nf} / O.C. ${alvo.oc} · ` : ''}${status === 'lido' ? 'lido e ligado à NF ' + (alvo.nf || '—') : 'lido, conferir os campos'}`;
     const cert = { id: alvo.id, numero: alvo.numero, arquivo: lido.arquivo, pedido: alvo.pedido, item_databook: itemDb };
     if (!pedidosDoCert(cert).length){
       msg += ' · ' + await arquivarCert(cert);          // sem pedido: sai da caixa de entrada e vai pra CERTIFICADOS SEM PEDIDO
