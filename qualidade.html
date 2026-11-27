@@ -1529,7 +1529,14 @@ async function irRastreab(){
   const arrumados = await organizarSilencioso();
   renderRastreab();
   if (arrumados) showMsg(`Arrumei na pasta do pedido: ${arrumados}`, true);
+  // PDF novo na caixa de entrada: lê e arquiva sozinho ao abrir a aba (uma vez por abertura da página).
+  // O que o leitor não conseguir ler fica marcado como lido e não é tentado de novo.
+  if (CERT_SERVICO_ON && !CERT_AUTO_FEITO && !CERT_LENDO && resumoRecebidos().novos.length){
+    CERT_AUTO_FEITO = true;
+    processarCaixaCert();
+  }
 }
+let CERT_AUTO_FEITO = false;
 
 // ao abrir a aba: o que já tem pedido (lançado pelo almoxarife) + item do Databook e ainda está na caixa de entrada
 // (ou em pasta antiga) vai sozinho para P-xxx\CAP ...\. Só move arquivo: não lê PDF, não gasta OCR.
