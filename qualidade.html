@@ -1945,6 +1945,17 @@ async function acharLinhaProtocoloPorOcNf(oc, nf){
   return achadas.length ? achadas[0] : null;
 }
 
+// pedido da O.C. pela lista de compras (almoxarifado_itens, que vem do Sapiens): quando o certificado traz a O.C. mas
+// ainda não existe linha de protocolo, a O.C. já diz de qual pedido é. Mais de um pedido na mesma O.C. -> todos.
+async function pedidoPorOc(oc){
+  const n = soDigitos(oc);
+  if (!n) return null;
+  const variantes = [n, n.replace(/\B(?=(\d{3})+(?!\d))/g, '.')];
+  const { data } = await sb.from('almoxarifado_itens').select('oc, pedido_bruto, pedidos(numero_pedido)').in('oc', variantes).limit(300);
+  const peds = [...new Set((data || []).map(i => (i.pedidos && i.pedidos.numero_pedido) || i.pedido_bruto).filter(Boolean))];
+  return peds.length ? peds.join(', ') : null;
+}
+
 // resultado da leitura (PDF enviado pela tela ou lido na caixa de entrada) -> grava no banco e, se já der, arquiva
 async function processarLeituraCert(j, nomeArq, alvoId){
   const c = j.campos || {};
@@ -1977,8 +1988,25 @@ async function processarLeituraCert(j, nomeArq, alvoId){
       }
     }
   }
+  // linha solta que continua sem pedido (não achou linha de protocolo): a O.C. do certificado diz o pedido
+  if (alvo && !alvo.pedido && !ligadoAuto && c.oc){
+    const ped = await pedidoPorOc(c.oc);
+    if (ped){
+      const { error: eP } = await sb.from('certificados_mp').update({ pedido: ped, oc: alvo.oc || String(soDigitos(c.oc)) }).eq('id', alvo.id);
+      if (!eP){ alvo.pedido = ped; alvo.oc = alvo.oc || String(soDigitos(c.oc)); ligadoAuto = { oc: alvo.oc, nf: alvo.nf, pedidoPorOc: true }; }
+    }
+  }
   if (!alvo && c.certificado && c.oc && c.nf){
     const linha = await acharLinhaProtocoloPorOcNf(c.oc, c.nf);
+    if (!linha){
+      const ped = await pedidoPorOc(c.oc);
+      if (ped){
+        const idNovo = await gravarCert({ numero: c.certificado, oc: String(soDigitos(c.oc)), nf: String(c.nf), pedido: ped, leitura_status: 'conferir' }, null);
+        alvo = { id: idNovo, numero: c.certificado, nf: String(c.nf), pedido: ped, oc: String(soDigitos(c.oc)) };
+        CERTS.push({ ...alvo, arquivo: null });
+        ligadoAuto = { oc: alvo.oc, nf: alvo.nf, pedidoPorOc: true };
+      }
+    }
     if (linha){
       const idNovo = await gravarCert({ numero: c.certificado, protocolo_item_id: linha.id, oc: linha.oc, nf: linha.nf, pedido: linha.pedido || null, fornecedor: linha.fornecedor || null, leitura_status: 'conferir' }, null);
       alvo = { id: idNovo, numero: c.certificado, nf: linha.nf, pedido: linha.pedido || null, oc: linha.oc };
@@ -1996,7 +2024,7 @@ async function processarLeituraCert(j, nomeArq, alvoId){
   if (itemDb) dados.item_databook = itemDb;
   if (alvo){
     await gravarCert(dados, alvo.id);
-    let msg = `${alvo.numero}: ${ligadoAuto ? `nº lançado sozinho na NF ${alvo.nf} / O.C. ${alvo.oc} · ` : ''}${status === 'lido' ? 'lido e ligado à NF ' + (alvo.nf || '—') : 'lido, conferir os campos'}`;
+    let msg = `${alvo.numero}: ${ligadoAuto ? (ligadoAuto.pedidoPorOc ? `pedido ${alvo.pedido} achado pela O.C. ${alvo.oc} · ` : `nº lançado sozinho na NF ${alvo.nf} / O.C. ${alvo.oc} · `) : ''}${status === 'lido' ? 'lido e ligado à NF ' + (alvo.nf || '—') : 'lido, conferir os campos'}`;
     const cert = { id: alvo.id, numero: alvo.numero, arquivo: lido.arquivo, pedido: alvo.pedido, item_databook: itemDb };
     if (!pedidosDoCert(cert).length){
       msg += ' · ' + await arquivarCert(cert);          // sem pedido: sai da caixa de entrada e vai pra CERTIFICADOS SEM PEDIDO
