@@ -1966,6 +1966,17 @@ async function processarLeituraCert(j, nomeArq, alvoId){
   if (alvo && alvoId != null && chaves.length && !chaves.includes(chaveCert(alvo.numero))) aviso = 'conferir';
   // ninguém lançou este nº, mas o certificado traz O.C. + NF: liga na linha do protocolo e lança o nº automaticamente
   let ligadoAuto = null;
+  // linha solta (lida antes, sem NF/pedido) + O.C./NF do certificado batem com uma linha do protocolo: religa a solta nela
+  if (alvo && !alvo.protocolo_item_id && !alvo.pedido && c.oc && c.nf){
+    const linha = await acharLinhaProtocoloPorOcNf(c.oc, c.nf);
+    if (linha){
+      const { error: eRel } = await sb.from('certificados_mp').update({ protocolo_item_id: linha.id, oc: linha.oc, nf: linha.nf, pedido: linha.pedido || null, fornecedor: linha.fornecedor || null }).eq('id', alvo.id);
+      if (!eRel){
+        Object.assign(alvo, { protocolo_item_id: linha.id, oc: linha.oc, nf: linha.nf, pedido: linha.pedido || null, fornecedor: linha.fornecedor || null });
+        ligadoAuto = linha;
+      }
+    }
+  }
   if (!alvo && c.certificado && c.oc && c.nf){
     const linha = await acharLinhaProtocoloPorOcNf(c.oc, c.nf);
     if (linha){
