@@ -86,6 +86,8 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
 .nav-crumb.active{color:var(--blue);font-weight:600;cursor:default}
 .nav-crumb.active:hover{background:none}
 .nav-sep{color:var(--text3)}
+.oc-link{color:var(--blue);font-weight:600;text-decoration:none;cursor:pointer}
+.oc-link:hover{text-decoration:underline}
 .search-row{display:flex;gap:10px;margin-bottom:1.25rem;flex-wrap:wrap;align-items:center}
 .cards-pedidos{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
 .pedido-card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:1rem 1.1rem;cursor:pointer;transition:all .15s;box-shadow:var(--shadow-sm)}
@@ -2353,6 +2355,33 @@ function abrirDetalheProtocolo(id){
   tr.style.display = '';
 }
 
+// clicou na O.C. dentro do protocolo: abre embaixo os itens dela (pra achar o certificado
+// pela descrição). Só na tela -- o PDF do protocolo continua igual.
+const CACHE_ITENS_OC = {};
+async function toggleItensOcProt(linhaId){
+  const tr = document.getElementById('ocItens' + linhaId);
+  const seta = document.getElementById('ocSeta' + linhaId);
+  if (tr.style.display !== 'none'){ tr.style.display = 'none'; if (seta) seta.textContent = '▸'; return; }
+  tr.style.display = ''; if (seta) seta.textContent = '▾';
+  const td = tr.firstElementChild, oc = td.dataset.oc, nf = td.dataset.nf;
+  td.innerHTML = '<span class="prot-dica">Carregando itens da O.C. ' + esc(oc) + '...</span>';
+  try {
+    if (!CACHE_ITENS_OC[oc]){
+      const { data, error } = await sb.from('almoxarifado_itens').select('sc, item_seq, codigo_produto, descricao, quantidade_solicitada, quantidade_recebida, nf, pedido_bruto, pedidos(numero_pedido)').eq('oc', oc).order('sc').order('item_seq');
+      if (error) throw error;
+      CACHE_ITENS_OC[oc] = data || [];
+    }
+    const its = CACHE_ITENS_OC[oc];
+    td.innerHTML = its.length ? `
+      <table class="dtbl" style="margin:0"><thead><tr><th>SC</th><th>Item</th><th>Código</th><th>Descrição</th><th class="r">Qtd. solic.</th><th class="r">Qtd. receb.</th><th>NF</th></tr></thead>
+      <tbody>${its.map(i => `<tr${i.nf && String(i.nf).trim() === String(nf).trim() ? ' style="font-weight:600"' : ''}><td>${i.sc}</td><td>${i.item_seq}</td><td>${esc(i.codigo_produto || '')}</td><td>${esc(i.descricao || '')}</td><td class="r">${Number(i.quantidade_solicitada).toLocaleString('pt-BR')}</td><td class="r">${Number(i.quantidade_recebida).toLocaleString('pt-BR')}</td><td>${esc(i.nf || '')}</td></tr>`).join('')}</tbody></table>
+      <div class="prot-dica" style="margin-top:4px">Itens da O.C. ${esc(oc)} (em negrito, os recebidos nesta NF ${esc(nf)}).</div>`
+      : `<span class="prot-dica">Nenhum item encontrado para a O.C. ${esc(oc)} (NF lançada à mão?).</span>`;
+  } catch (err){
+    td.innerHTML = '<span class="prot-dica">Erro ao buscar os itens: ' + esc(err.message) + '</span>';
+  }
+}
+
 function renderDetalheProtocolo(id){
   const p = PROT_LISTA.find(x => x.id === id);
   const ls = ordenarLinhasProt(p.protocolos_nf_itens || []);
@@ -2360,12 +2389,13 @@ function renderDetalheProtocolo(id){
     <table class="dtbl">
       <thead><tr><th>NF</th><th>O.C.</th><th>Fornecedor</th><th>Data</th><th>Pedido</th><th>Certificado</th>${CERT_MP_ON ? '<th title="Número(s) do certificado de matéria-prima desta NF">Nº do certificado</th>' : ''}<th class="so-editor"></th></tr></thead>
       <tbody>${ls.map(l => `
-        <tr><td>${esc(l.nf)}</td><td>${esc(l.oc || '—')}</td><td>${esc(l.fornecedor || '—')}</td><td>${fmtData(l.data_nf) || '—'}</td><td>${esc(l.pedido || '—')}</td>
+        <tr><td>${esc(l.nf)}</td><td>${l.oc ? `<a href="#" class="oc-link" title="Ver os itens desta O.C." onclick="event.preventDefault();toggleItensOcProt(${l.id})">${esc(l.oc)} <span id="ocSeta${l.id}">▸</span></a>` : '—'}</td><td>${esc(l.fornecedor || '—')}</td><td>${fmtData(l.data_nf) || '—'}</td><td>${esc(l.pedido || '—')}</td>
           <td>${PODE_EDITAR
             ? `<select class="cert" onchange="mudarCertificadoProt(${p.id}, ${l.id}, this)">${Object.entries(LABEL_CERT).map(([v, t]) => `<option value="${v}" ${l.certificado === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`
             : LABEL_CERT[l.certificado]}</td>
           ${CERT_MP_ON ? `<td>${(l.certificados_mp || []).map(c => `<span class="cert-chip ${esc(c.leitura_status)}" title="${c.leitura_status === 'lido' ? 'Certificado lido pela Qualidade' : c.leitura_status === 'conferir' ? 'Leitura precisa de conferência' : 'Ainda não lido pela Qualidade'}">${esc(c.numero)}${PODE_EDITAR ? ` <a onclick="removerCertProt(${p.id}, ${l.id}, ${c.id})" title="Tirar este certificado">✕</a>` : ''}</span>`).join('')}${PODE_EDITAR ? `<input class="edit-input txt" id="certNovo${l.id}" placeholder="+ nº do certificado" onchange="adicionarCertProt(${p.id}, ${l.id})">` : ''}</td>` : ''}
-          <td class="so-editor"><span class="btn" onclick="removerLinhaProt(${p.id}, ${l.id})" title="Tirar esta NF do protocolo">✕</span></td></tr>`).join('')}</tbody>
+          <td class="so-editor"><span class="btn" onclick="removerLinhaProt(${p.id}, ${l.id})" title="Tirar esta NF do protocolo">✕</span></td></tr>
+        <tr id="ocItens${l.id}" style="display:none"><td colspan="8" style="background:var(--bg3);padding:8px 14px" data-oc="${esc(l.oc || '')}" data-nf="${esc(l.nf)}"></td></tr>`).join('')}</tbody>
       ${PODE_EDITAR ? `<tfoot>${linhaFormNfManual('protNova' + p.id, `adicionarNfManualProt(${p.id})`, CERT_MP_ON)}</tfoot>` : ''}
     </table>
     <div class="so-editor" style="margin-top:8px;display:flex;justify-content:space-between;align-items:center">
