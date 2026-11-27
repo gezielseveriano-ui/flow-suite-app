@@ -1968,7 +1968,9 @@ async function processarLeituraCert(j, nomeArq, alvoId){
   const chaves = [c.certificado, ...(c.referencias || [])].filter(Boolean).map(chaveCert);
   if (!alvo && chaves.length){
     const k = chaveCert(c.certificado);
-    alvo = CERTS.find(x => chaveCert(x.numero) === k) || CERTS.find(x => chaves.includes(chaveCert(x.numero)));
+    // mesmo nº ou uma referência do documento; prefere a linha que já está ligada a uma NF/pedido (e não uma solta)
+    const cands = CERTS.filter(x => chaves.includes(chaveCert(x.numero)));
+    alvo = cands.find(x => x.protocolo_item_id) || cands.find(x => x.pedido) || cands.find(x => chaveCert(x.numero) === k) || cands[0];
     if (!alvo && /^\d{10}/.test(k)){               // Gerdau: 8136904163-10 x 8136904163/000010
       const cand = CERTS.filter(x => chaveCert(x.numero).startsWith(k.slice(0, 10)));
       if (cand.length === 1){ alvo = cand[0]; aviso = 'conferir'; }
