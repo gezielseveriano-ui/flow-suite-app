@@ -12,6 +12,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>Flow Suite — Dashboard</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
@@ -1370,52 +1372,50 @@ function renderItensExpedidos(){
 
 /* PDF da lista de Itens Expedidos (para o cliente): mesma tabela da tela, em
    tema claro e paisagem; respeita o filtro digitado (só as linhas visíveis). */
-function gerarPdfItensExpedidos(){
+async function gerarPdfItensExpedidos(){
   const tab = document.querySelector('#itensExpWrap table');
   if (!tab) return;
   const cli = getCli(state.pedido);
-  const cab = [...tab.querySelectorAll('thead th')].map(th => `<th${th.classList.contains('r') ? ' class="r"' : ''}>${esc(th.textContent)}</th>`).join('');
+  const cab = [...tab.querySelectorAll('thead th')].map(th => th.textContent.trim());
   const linhas = [...tab.querySelectorAll('tbody tr')].filter(tr => tr.style.display !== 'none' && tr.querySelector('td:not(.empty)'));
   if (!linhas.length){ alert('Não há itens expedidos para gerar o PDF.'); return; }
-  const corpo = linhas.map(tr => '<tr>' + [...tr.children].map(td => `<td${td.classList.contains('r') ? ' class="r"' : ''}>${esc(td.textContent.trim())}</td>`).join('') + '</tr>').join('');
-  const qtd = linhas.reduce((t, tr) => t + (parseFloat(String(tr.lastElementChild.textContent).replace(/\./g, '').replace(',', '.')) || 0), 0);
+  const corpo = linhas.map(tr => [...tr.children].map(td => td.textContent.trim()));
+  if (!window.jspdf || !window.jspdf.jsPDF){ alert('Biblioteca de PDF não carregou. Atualize a página (Ctrl+F5) e tente de novo.'); return; }
+  // PDF montado direto (A4 paisagem de verdade, sem depender da janela de impressão)
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  let logo = null;
+  try {
+    const blob = await (await fetch('assets/logo-mde.png')).blob();
+    logo = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
+  } catch (e) { /* segue sem logo */ }
+  const titulo = `Itens Expedidos — ${state.pedido}${cli?.cliente ? ' · ' + cli.cliente : ''}`;
   const agora = new Date();
   const dtStr = agora.toLocaleDateString('pt-BR') + ' às ' + agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  const titulo = `Itens Expedidos — ${state.pedido}${cli?.cliente ? ' · ' + cli.cliente : ''}`;
-  document.getElementById('printDate').textContent = dtStr;
-  document.getElementById('printDateFooter').textContent = dtStr;
-  document.getElementById('printTitulo').textContent = titulo;
-  document.getElementById('printTituloFooter').textContent = 'Flow Suite · ' + titulo;
-  document.getElementById('printMetrics').innerHTML = '';
-  document.getElementById('printPedidoReport').innerHTML = `
-    <style>
-      .pdf-exp{width:100%;border-collapse:collapse;font-size:8.5px;color:#111}
-      .pdf-exp th{background:#eef2f7;color:#1a1a2e;text-align:left;padding:4px 5px;border:1px solid #cbd5e1;font-weight:600}
-      .pdf-exp td{padding:3px 5px;border:1px solid #dbe2ea;vertical-align:top}
-      .pdf-exp .r{text-align:right}
-      .pdf-exp thead{display:table-header-group}
-      .pdf-exp tr{page-break-inside:avoid}
-    </style>
-    <table class="pdf-exp"><thead><tr>${cab}</tr></thead><tbody>${corpo}</tbody></table>
-    <div style="margin:10px 0 40px;font-size:10px;color:#444">${linhas.length} lançamento(s) de expedição</div>`;
-  const pg = document.createElement('style');
-  pg.id = 'pageExpedidos';
-  pg.textContent = '@page{size:A4 landscape;margin:10mm}';
-  document.head.appendChild(pg);
-  document.getElementById('printHeader').style.display = 'block';
-  document.getElementById('printFooter').style.display = 'flex';
-  document.body.classList.add('imprimindo-pedido');
-  setTimeout(() => {
-    window.print();
-    setTimeout(() => {
-      restaurarTela();
-      document.body.classList.remove('imprimindo-pedido');
-      document.getElementById('printPedidoReport').innerHTML = '';
-      document.getElementById('printTitulo').textContent = 'Relatório Geral de Pedidos';
-      document.getElementById('printTituloFooter').textContent = 'Flow Suite · Relatório Geral de Pedidos';
-      pg.remove();
-    }, 1000);
-  }, 300);
+  const cabecalho = () => {
+    if (logo) { try { const ip = doc.getImageProperties(logo); doc.addImage(logo, 'PNG', 10, 6, 10 * ip.width / ip.height, 10); } catch (e) { logo = null; } }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.setTextColor(26, 79, 160);
+    doc.text(titulo, logo ? 10 + 10 * (doc.getImageProperties(logo).width / doc.getImageProperties(logo).height) + 6 : 10, 12);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(100);
+    doc.text('Gerado em ' + dtStr, W - 10, 12, { align: 'right' });
+    doc.setDrawColor(26, 79, 160); doc.setLineWidth(0.5); doc.line(10, 18, W - 10, 18);
+  };
+  doc.autoTable({
+    head: [cab], body: corpo, startY: 21,
+    margin: { top: 21, left: 10, right: 10, bottom: 12 },
+    styles: { fontSize: 7, cellPadding: 1.3, overflow: 'linebreak', lineColor: [203, 213, 225], lineWidth: 0.1, textColor: 20 },
+    headStyles: { fillColor: [238, 242, 247], textColor: [26, 26, 46], fontStyle: 'bold' },
+    columnStyles: { [cab.length - 1]: { halign: 'right' } },
+    didDrawPage: () => cabecalho(),
+  });
+  const n = doc.internal.getNumberOfPages();
+  for (let p = 1; p <= n; p++){
+    doc.setPage(p); doc.setFontSize(7); doc.setTextColor(120);
+    doc.text('Flow Suite · ' + titulo, 10, H - 6);
+    doc.text(`Página ${p} de ${n}`, W - 10, H - 6, { align: 'right' });
+  }
+  doc.save(`Itens Expedidos ${state.pedido}.pdf`);
 }
 
 /* ── TAG ── */
