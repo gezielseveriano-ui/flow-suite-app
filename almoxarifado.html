@@ -92,6 +92,8 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
 .cards-pedidos{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
 .pedido-card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:1rem 1.1rem;cursor:pointer;transition:all .15s;box-shadow:var(--shadow-sm)}
 .pedido-card:hover{border-color:var(--blue);background:var(--blue-dim);box-shadow:var(--shadow-md);transform:translateY(-2px)}
+.pc-arq{margin-top:.6rem;font-size:.72rem;color:var(--text2,#64748b);border-top:1px dashed var(--border);padding-top:.45rem}
+.pc-arq:hover{color:var(--blue)}
 .pedido-card.warn{border-color:rgba(181,105,10,.3)}
 .pedido-card.warn:hover{background:var(--amber-dim);border-color:var(--amber)}
 .pc-num{font-size:15px;font-weight:700;color:var(--text);margin-bottom:3px}
@@ -591,7 +593,7 @@ async function buscarContagemPorPedido(){
 }
 
 async function renderHome(){
-  VISAO = 'home'; PEDIDO_ATUAL = null;
+  VISAO = 'home'; PEDIDO_ATUAL = null; VER_ARQ_ALMOX = false;
   marcarAbaModulo('compras');
   if (floatScrollEl) floatScrollEl.classList.remove('show');
   renderNav();
@@ -608,6 +610,7 @@ async function renderHome(){
       <input id="buscaOc" placeholder="Nº da O.C." title="Só a ordem de compra com esse número (exato)" style="width:130px" onkeydown="if(event.key==='Enter') buscarPorScOuOc()">
       <input id="buscaSc" placeholder="Nº da SC" title="Só a SC com esse número (exato)" style="width:120px" onkeydown="if(event.key==='Enter') buscarPorScOuOc()">
       <span class="btn btn-primary" onclick="buscarPorScOuOc()">Buscar</span>
+      <span class="btn" id="btnArqAlmox" onclick="alternarArquivadosAlmox()" style="margin-left:auto">🗄 Pedidos arquivados</span>
     </div>
     <div class="cards-pedidos" id="cardsPedidos"><div class="empty">Carregando pedidos...</div></div>`;
 
@@ -615,7 +618,9 @@ async function renderHome(){
   try { leves = await buscarContagemPorPedido(); }
   catch (err) { document.getElementById('cardsPedidos').innerHTML = `<div class="empty">Erro: ${esc(err.message)}</div>`; return; }
 
-  const { data: pedidos, error: errPedidos } = await sb.from('pedidos').select('id, numero_pedido, cliente');
+  let { data: pedidos, error: errPedidos } = await sb.from('pedidos').select('id, numero_pedido, cliente, arquivado_almox');
+  // enquanto o sql/095 não rodou, a coluna não existe: segue sem arquivamento
+  if (errPedidos) ({ data: pedidos, error: errPedidos } = await sb.from('pedidos').select('id, numero_pedido, cliente'));
   if (errPedidos){ document.getElementById('cardsPedidos').innerHTML = `<div class="empty">Erro: ${esc(errPedidos.message)}</div>`; return; }
   const pedidoPorId = {};
   (pedidos || []).forEach(p => { pedidoPorId[p.id] = p; });
@@ -653,25 +658,51 @@ async function renderHome(){
   const cardsPedidos = Object.entries(agg)
     .filter(([chave]) => chave !== 'SEM_PEDIDO')
     .map(([pedidoId, a]) => brutoSolto[pedidoId]
-      ? { pedidoId: null, bruto: brutoSolto[pedidoId], numero: 'P-' + brutoSolto[pedidoId], cliente: '', naoCad: true, ordem: Number(normNum(brutoSolto[pedidoId])) || 0, ...a }
-      : { pedidoId: Number(pedidoId), numero: pedidoPorId[pedidoId]?.numero_pedido || `#${pedidoId}`, cliente: pedidoPorId[pedidoId]?.cliente || '', ordem: Number(pedidoId), ...a })
-    .sort((a, b) => (b.naoCad ? 1 : 0) - (a.naoCad ? 1 : 0) || b.ordem - a.ordem);
+      ? { pedidoId: null, bruto: brutoSolto[pedidoId], numero: 'P-' + brutoSolto[pedidoId], cliente: '', arq: false, naoCad: true, ordem: Number(normNum(brutoSolto[pedidoId])) || 0, ...a }
+      : { pedidoId: Number(pedidoId), numero: pedidoPorId[pedidoId]?.numero_pedido || `#${pedidoId}`, cliente: pedidoPorId[pedidoId]?.cliente || '', arq: !!pedidoPorId[pedidoId]?.arquivado_almox, ordem: Number(normNum(pedidoPorId[pedidoId]?.numero_pedido)) || 0, ...a })
+    // ordem de numeração: maior número primeiro (P-909, P-908 ... P-77)
+    .sort((a, b) => b.ordem - a.ordem);
 
-  const semPedido = agg['SEM_PEDIDO'];
+  CARDS_HOME = cardsPedidos;
+  SEM_PEDIDO_HOME = agg['SEM_PEDIDO'] || null;
+  desenharCardsPedidos();
+}
 
+let CARDS_HOME = [], SEM_PEDIDO_HOME = null, VER_ARQ_ALMOX = false;
+
+function alternarArquivadosAlmox(){ VER_ARQ_ALMOX = !VER_ARQ_ALMOX; desenharCardsPedidos(); }
+
+function desenharCardsPedidos(){
+  const arquivados = CARDS_HOME.filter(c => c.arq);
+  const lista = CARDS_HOME.filter(c => !!c.arq === VER_ARQ_ALMOX);
+  const btn = document.getElementById('btnArqAlmox');
+  if (btn) btn.textContent = VER_ARQ_ALMOX ? '← Voltar aos pedidos' : `🗄 Pedidos arquivados${arquivados.length ? ' (' + arquivados.length + ')' : ''}`;
+  const semPedido = VER_ARQ_ALMOX ? null : SEM_PEDIDO_HOME;
   document.getElementById('cardsPedidos').innerHTML =
-    cardsPedidos.map(c => `
-      <div class="pedido-card${c.naoCad ? ' warn' : ''}" onclick="${c.naoCad ? `abrirPedidoNaoCadastrado('${esc(c.bruto).replace(/'/g, "\\'")}')` : `abrirPedido(${c.pedidoId}, '${esc(c.numero).replace(/'/g, "\\'")}', '${esc(c.cliente).replace(/'/g, "\\'")}')`}">
+    (VER_ARQ_ALMOX ? `<div class="empty" style="grid-column:1/-1;padding:.4rem 0;text-align:left">Pedidos arquivados — continuam consultáveis aqui e na busca.${lista.length ? '' : ' Nenhum arquivado ainda.'}</div>` : '')
+    + lista.map(c => `
+      <div class="pedido-card${c.naoCad ? ' warn' : ''}" onclick="${c.naoCad ? `abrirPedidoNaoCadastrado('${esc(c.bruto).replace(/'/g, "\'")}')` : `abrirPedido(${c.pedidoId}, '${esc(c.numero).replace(/'/g, "\'")}', '${esc(c.cliente).replace(/'/g, "\'")}')`}">
         <div class="pc-num">${c.naoCad ? "⚠ " : ""}${esc(c.numero)}</div>
         ${c.naoCad ? `<div class="pc-cliente" style="color:var(--red)">⚠ pedido não cadastrado</div>` : ''}
         ${c.cliente ? `<div class="pc-cliente">${esc(c.cliente)}</div>` : ''}
         <div class="pc-stats"><b>${c.total}</b> item(ns) · ${c.pendentes ? `<span style="color:var(--red)">${c.pendentes} pendente(s)</span>` : `<span style="color:var(--green)">tudo recebido</span>`}</div>
+        ${!c.naoCad && PODE_EDITAR && (c.arq || !c.pendentes) ? `<div class="pc-arq" onclick="event.stopPropagation(); arquivarPedidoAlmox(${c.pedidoId}, ${!c.arq})">${c.arq ? '↩ Desarquivar' : '🗄 Arquivar'}</div>` : ''}
       </div>`).join('')
     + (semPedido ? `
       <div class="pedido-card warn" onclick="abrirSemPedido()">
         <div class="pc-num">⚠ Sem pedido vinculado</div>
         <div class="pc-stats"><b>${semPedido.total}</b> item(ns) · ${semPedido.pendentes} pendente(s)</div>
       </div>` : '');
+}
+
+async function arquivarPedidoAlmox(pedidoId, arquivar){
+  const c = CARDS_HOME.find(x => x.pedidoId === pedidoId);
+  if (!c) return;
+  if (arquivar && !confirm(`Arquivar o pedido ${c.numero}?\n\nEle sai da lista de pedidos, mas continua em "Pedidos arquivados" e na busca. Não muda nada no Dashboard.`)) return;
+  const { error } = await sb.rpc('arquivar_pedido_almox', { p_pedido_id: pedidoId, p_arquivado: arquivar });
+  if (error){ alert('Erro ao ' + (arquivar ? 'arquivar' : 'desarquivar') + ': ' + error.message + (/arquivar_pedido_almox|arquivado_almox/.test(error.message) ? '\n\n(Falta rodar o sql/095 no Supabase.)' : '')); return; }
+  c.arq = arquivar;
+  desenharCardsPedidos();
 }
 
 async function abrirPedido(pedidoId, numero, cliente){
