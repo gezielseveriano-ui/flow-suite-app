@@ -350,9 +350,9 @@ function showMsg(text, ok){
 function clearMsg(){ document.getElementById('msgBox').classList.remove('show'); }
 
 async function init(){
-  AUTH = await exigirLogin(['qualidade', 'admin', 'diretor']);
+  AUTH = await exigirLogin(null); // todo perfil entra; só qualidade/admin alteram
   if (!AUTH) return;
-  SOMENTE_LEITURA = AUTH.perfil === 'diretor';
+  SOMENTE_LEITURA = !['qualidade', 'admin'].includes(AUTH.perfil);
   if (SOMENTE_LEITURA){
     document.body.classList.add('somente-leitura');
     document.getElementById('avisoLeitura').style.display = '';
