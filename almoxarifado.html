@@ -628,6 +628,9 @@ async function renderHome(){
   // itens cujo pedido veio na planilha mas não está ligado (pedido não
   // cadastrado, ou cadastrado depois da importação) também aparecem aqui:
   // juntam-se ao pedido cadastrado de mesmo número, ou ganham card próprio.
+  // pedidos não cadastrados já arquivados (sql/096; sem a tabela, segue sem eles)
+  const { data: arqBrutos } = await sb.from('almox_pedidos_bruto_arquivados').select('pedido_bruto');
+  const BRUTOS_ARQ = new Set((arqBrutos || []).map(x => x.pedido_bruto));
   const normNum = v => String(v == null ? '' : v).replace(/\D/g, '').replace(/^0+/, '');
   const idPorNum = {};
   (pedidos || []).forEach(p => { const n = normNum(p.numero_pedido); if (n) idPorNum[n] = p.id; });
@@ -658,7 +661,7 @@ async function renderHome(){
   const cardsPedidos = Object.entries(agg)
     .filter(([chave]) => chave !== 'SEM_PEDIDO')
     .map(([pedidoId, a]) => brutoSolto[pedidoId]
-      ? { pedidoId: null, bruto: brutoSolto[pedidoId], numero: 'P-' + brutoSolto[pedidoId], cliente: '', arq: false, naoCad: true, ordem: Number(normNum(brutoSolto[pedidoId])) || 0, ...a }
+      ? { pedidoId: null, bruto: brutoSolto[pedidoId], numero: 'P-' + brutoSolto[pedidoId], cliente: '', arq: BRUTOS_ARQ.has(brutoSolto[pedidoId]), naoCad: true, ordem: Number(normNum(brutoSolto[pedidoId])) || 0, ...a }
       : { pedidoId: Number(pedidoId), numero: pedidoPorId[pedidoId]?.numero_pedido || `#${pedidoId}`, cliente: pedidoPorId[pedidoId]?.cliente || '', arq: !!pedidoPorId[pedidoId]?.arquivado_almox, ordem: Number(normNum(pedidoPorId[pedidoId]?.numero_pedido)) || 0, ...a })
     // ordem de numeração: maior número primeiro (P-909, P-908 ... P-77)
     .sort((a, b) => b.ordem - a.ordem);
@@ -686,7 +689,7 @@ function desenharCardsPedidos(){
         ${c.naoCad ? `<div class="pc-cliente" style="color:var(--red)">⚠ pedido não cadastrado</div>` : ''}
         ${c.cliente ? `<div class="pc-cliente">${esc(c.cliente)}</div>` : ''}
         <div class="pc-stats"><b>${c.total}</b> item(ns) · ${c.pendentes ? `<span style="color:var(--red)">${c.pendentes} pendente(s)</span>` : `<span style="color:var(--green)">tudo recebido</span>`}</div>
-        ${!c.naoCad && PODE_EDITAR && (c.arq || !c.pendentes) ? `<div class="pc-arq" onclick="event.stopPropagation(); arquivarPedidoAlmox(${c.pedidoId}, ${!c.arq})">${c.arq ? '↩ Desarquivar' : '🗄 Arquivar'}</div>` : ''}
+        ${PODE_EDITAR && (c.arq || !c.pendentes) ? `<div class="pc-arq" onclick="event.stopPropagation(); ${c.naoCad ? `arquivarPedidoAlmox(null, ${!c.arq}, '${esc(c.bruto).replace(/'/g, "\'")}')` : `arquivarPedidoAlmox(${c.pedidoId}, ${!c.arq})`}">${c.arq ? '↩ Desarquivar' : '🗄 Arquivar'}</div>` : ''}
       </div>`).join('')
     + (semPedido ? `
       <div class="pedido-card warn" onclick="abrirSemPedido()">
@@ -695,12 +698,14 @@ function desenharCardsPedidos(){
       </div>` : '');
 }
 
-async function arquivarPedidoAlmox(pedidoId, arquivar){
-  const c = CARDS_HOME.find(x => x.pedidoId === pedidoId);
+async function arquivarPedidoAlmox(pedidoId, arquivar, bruto){
+  const c = bruto ? CARDS_HOME.find(x => x.naoCad && x.bruto === bruto) : CARDS_HOME.find(x => x.pedidoId === pedidoId);
   if (!c) return;
   if (arquivar && !confirm(`Arquivar o pedido ${c.numero}?\n\nEle sai da lista de pedidos, mas continua em "Pedidos arquivados" e na busca. Não muda nada no Dashboard.`)) return;
-  const { error } = await sb.rpc('arquivar_pedido_almox', { p_pedido_id: pedidoId, p_arquivado: arquivar });
-  if (error){ alert('Erro ao ' + (arquivar ? 'arquivar' : 'desarquivar') + ': ' + error.message + (/arquivar_pedido_almox|arquivado_almox/.test(error.message) ? '\n\n(Falta rodar o sql/095 no Supabase.)' : '')); return; }
+  const { error } = bruto
+    ? await sb.rpc('arquivar_bruto_almox', { p_bruto: bruto, p_arquivado: arquivar })
+    : await sb.rpc('arquivar_pedido_almox', { p_pedido_id: pedidoId, p_arquivado: arquivar });
+  if (error){ alert('Erro ao ' + (arquivar ? 'arquivar' : 'desarquivar') + ': ' + error.message + (/arquivar_pedido_almox|arquivado_almox|arquivar_bruto_almox/.test(error.message) ? '\n\n(Falta rodar o sql/095 ou o sql/096 no Supabase.)' : '')); return; }
   c.arq = arquivar;
   desenharCardsPedidos();
 }
