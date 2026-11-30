@@ -535,6 +535,7 @@ function clearMsg(){ document.getElementById('msgBox').classList.remove('show');
 
 const PERFIS_EDITAM_ALMOX = ['almoxarifado', 'logistica', 'admin'];
 let PODE_EDITAR = false;
+let PEDIDO_BRUTOS = {};
 const RO = () => PODE_EDITAR ? '' : 'disabled'; // atributo dos campos editáveis da tabela
 
 async function init(){
@@ -580,7 +581,7 @@ async function buscarContagemPorPedido(){
   let leves = [];
   let de = 0;
   while (true){
-    const { data, error } = await sb.from('almoxarifado_itens').select('id, pedido_id, status_recebimento, pausado').range(de, de + 999);
+    const { data, error } = await sb.from('almoxarifado_itens').select('id, pedido_id, pedido_bruto, status_recebimento, pausado').range(de, de + 999);
     if (error) throw error;
     leves = leves.concat(data);
     if (data.length < 1000) break;
@@ -619,9 +620,26 @@ async function renderHome(){
   const pedidoPorId = {};
   (pedidos || []).forEach(p => { pedidoPorId[p.id] = p; });
 
-  const agg = {}; // pedido_id (ou 'SEM_PEDIDO') -> {total, pendentes}
+  // itens cujo pedido veio na planilha mas não está ligado (pedido não
+  // cadastrado, ou cadastrado depois da importação) também aparecem aqui:
+  // juntam-se ao pedido cadastrado de mesmo número, ou ganham card próprio.
+  const normNum = v => String(v == null ? '' : v).replace(/\D/g, '').replace(/^0+/, '');
+  const idPorNum = {};
+  (pedidos || []).forEach(p => { const n = normNum(p.numero_pedido); if (n) idPorNum[n] = p.id; });
+  PEDIDO_BRUTOS = {}; // pedido_id -> [pedido_bruto de itens ainda sem ligação]
+  const brutoSolto = {}; // 'B:909' -> pedido_bruto
+  const agg = {}; // pedido_id | 'B:xxx' | 'SEM_PEDIDO' -> {total, pendentes}
   leves.forEach(it => {
-    const chave = it.pedido_id || 'SEM_PEDIDO';
+    let chave = it.pedido_id || 'SEM_PEDIDO';
+    if (!it.pedido_id && it.pedido_bruto){
+      const n = normNum(it.pedido_bruto);
+      if (n && idPorNum[n]){
+        chave = idPorNum[n];
+        (PEDIDO_BRUTOS[chave] = PEDIDO_BRUTOS[chave] || new Set()).add(it.pedido_bruto);
+      } else if (n){
+        chave = 'B:' + it.pedido_bruto; brutoSolto[chave] = it.pedido_bruto;
+      }
+    }
     if (!agg[chave]) agg[chave] = { total: 0, pendentes: 0 };
     agg[chave].total++;
     if (it.status_recebimento !== 'total' && !it.pausado) agg[chave].pendentes++;
@@ -634,15 +652,18 @@ async function renderHome(){
 
   const cardsPedidos = Object.entries(agg)
     .filter(([chave]) => chave !== 'SEM_PEDIDO')
-    .map(([pedidoId, a]) => ({ pedidoId: Number(pedidoId), numero: pedidoPorId[pedidoId]?.numero_pedido || `#${pedidoId}`, cliente: pedidoPorId[pedidoId]?.cliente || '', ...a }))
-    .sort((a, b) => b.pedidoId - a.pedidoId);
+    .map(([pedidoId, a]) => brutoSolto[pedidoId]
+      ? { pedidoId: null, bruto: brutoSolto[pedidoId], numero: 'P-' + brutoSolto[pedidoId], cliente: '', naoCad: true, ordem: Number(normNum(brutoSolto[pedidoId])) || 0, ...a }
+      : { pedidoId: Number(pedidoId), numero: pedidoPorId[pedidoId]?.numero_pedido || `#${pedidoId}`, cliente: pedidoPorId[pedidoId]?.cliente || '', ordem: Number(pedidoId), ...a })
+    .sort((a, b) => (b.naoCad ? 1 : 0) - (a.naoCad ? 1 : 0) || b.ordem - a.ordem);
 
   const semPedido = agg['SEM_PEDIDO'];
 
   document.getElementById('cardsPedidos').innerHTML =
     cardsPedidos.map(c => `
-      <div class="pedido-card" onclick="abrirPedido(${c.pedidoId}, '${esc(c.numero).replace(/'/g, "\\'")}', '${esc(c.cliente).replace(/'/g, "\\'")}')">
-        <div class="pc-num">${esc(c.numero)}</div>
+      <div class="pedido-card${c.naoCad ? ' warn' : ''}" onclick="${c.naoCad ? `abrirPedidoNaoCadastrado('${esc(c.bruto).replace(/'/g, "\\'")}')` : `abrirPedido(${c.pedidoId}, '${esc(c.numero).replace(/'/g, "\\'")}', '${esc(c.cliente).replace(/'/g, "\\'")}')`}">
+        <div class="pc-num">${c.naoCad ? "⚠ " : ""}${esc(c.numero)}</div>
+        ${c.naoCad ? `<div class="pc-cliente" style="color:var(--red)">⚠ pedido não cadastrado</div>` : ''}
         ${c.cliente ? `<div class="pc-cliente">${esc(c.cliente)}</div>` : ''}
         <div class="pc-stats"><b>${c.total}</b> item(ns) · ${c.pendentes ? `<span style="color:var(--red)">${c.pendentes} pendente(s)</span>` : `<span style="color:var(--green)">tudo recebido</span>`}</div>
       </div>`).join('')
@@ -658,7 +679,22 @@ async function abrirPedido(pedidoId, numero, cliente){
   renderNav();
   document.getElementById('content').innerHTML = `<div class="empty">Carregando...</div>`;
   try {
-    const itens = await buscarItensCompletos(q => q.eq('pedido_id', pedidoId));
+    const soltos = [...(PEDIDO_BRUTOS[pedidoId] || [])].map(b => String(b).replace(/[^\w.\-]/g, ''));
+    const itens = await buscarItensCompletos(q => soltos.length
+      ? q.or(`pedido_id.eq.${pedidoId},and(pedido_id.is.null,pedido_bruto.in.(${soltos.join(',')}))`)
+      : q.eq('pedido_id', pedidoId));
+    renderDetalhe(itens);
+  } catch (err) {
+    document.getElementById('content').innerHTML = `<div class="empty">Erro: ${esc(err.message)}</div>`;
+  }
+}
+
+async function abrirPedidoNaoCadastrado(bruto){
+  VISAO = 'pedido'; PEDIDO_ATUAL = { id: null, numero: 'P-' + bruto + ' (não cadastrado)', cliente: '' };
+  renderNav();
+  document.getElementById('content').innerHTML = `<div class="empty">Carregando...</div>`;
+  try {
+    const itens = await buscarItensCompletos(q => q.is('pedido_id', null).eq('pedido_bruto', bruto));
     renderDetalhe(itens);
   } catch (err) {
     document.getElementById('content').innerHTML = `<div class="empty">Erro: ${esc(err.message)}</div>`;
