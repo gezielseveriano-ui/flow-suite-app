@@ -101,7 +101,7 @@ const CertCobranca = (() => {
     <div class="ccx-overlay" id="ccxModalCob">
       <div class="ccx-box">
         <div class="ccx-titulo" id="ccxCobTitulo">Cobrar certificado</div>
-        <div class="ccx-sub">Confira o texto. Ao clicar no botão azul o e-mail abre pronto no Outlook — é só clicar em <b>Enviar</b> lá. A cobrança fica registrada e a contagem de dias começa.</div>
+        <div class="ccx-sub">Confira o texto. 1) Clique em <b>Abrir e-mail no Outlook</b> e envie por lá. 2) Depois de enviar, clique em <b>Já enviei — registrar cobrança</b>: só aí a cobrança fica registrada e a contagem de dias começa. Se não enviar, é só fechar.</div>
         <div class="ccx-erro" id="ccxCobErro"></div>
         <div class="ccx-form">
           <label><span class="req">Para</span><input id="ccxPara"></label>
@@ -112,7 +112,8 @@ const CertCobranca = (() => {
         <div class="ccx-acoes">
           <button class="btn" onclick="CertCobranca.fechar('ccxModalCob')">Cancelar</button>
           <button class="btn" onclick="CertCobranca.copiar()">📋 Copiar texto</button>
-          <button class="btn btn-primary" id="ccxBtnEnviar" onclick="CertCobranca.enviar()">📧 Abrir e-mail e registrar cobrança</button>
+          <button class="btn" onclick="CertCobranca.abrirEmail()">📧 Abrir e-mail no Outlook</button>
+          <button class="btn btn-primary" id="ccxBtnEnviar" onclick="CertCobranca.registrar()">✓ Já enviei — registrar cobrança</button>
         </div>
       </div>
     </div>
@@ -360,7 +361,20 @@ const CertCobranca = (() => {
     catch (e) { $('ccxCorpo').select(); }
   }
 
-  async function enviar(){
+  // abre o e-mail pronto no Outlook; NÃO registra nada (só conta como cobrança depois do "Já enviei")
+  function abrirEmail(){
+    const v = id => $(id).value.trim();
+    const para = listaEmails(v('ccxPara')), cc = listaEmails(v('ccxCc'));
+    const erro = $('ccxCobErro');
+    if (!para.length){ erro.textContent = 'Informe pelo menos um e-mail em "Para".'; erro.classList.add('show'); return; }
+    erro.classList.remove('show');
+    const q = [cc.length ? 'cc=' + encodeURIComponent(cc.join(';')) : '', 'subject=' + encodeURIComponent(v('ccxAssunto')),
+      'body=' + encodeURIComponent($('ccxCorpo').value.replace(/\r?\n/g, '\r\n'))].filter(Boolean).join('&');
+    window.location.href = `mailto:${para.join(';')}?${q}`;
+  }
+
+  // só depois que o e-mail foi enviado: grava a cobrança e começa a contar os dias
+  async function registrar(){
     const v = id => $(id).value.trim();
     const para = listaEmails(v('ccxPara')), cc = listaEmails(v('ccxCc'));
     const erro = $('ccxCobErro');
@@ -372,12 +386,9 @@ const CertCobranca = (() => {
       para: para.join('; '), cc: cc.join('; ') || null, assunto: v('ccxAssunto'), enviado_por_nome: AUTH.nome,
     });
     if (error){ btn.disabled = false; erro.textContent = 'Erro ao registrar cobrança: ' + error.message; erro.classList.add('show'); return; }
-    const q = [cc.length ? 'cc=' + encodeURIComponent(cc.join(';')) : '', 'subject=' + encodeURIComponent(v('ccxAssunto')),
-      'body=' + encodeURIComponent($('ccxCorpo').value.replace(/\r?\n/g, '\r\n'))].filter(Boolean).join('&');
-    window.location.href = `mailto:${para.join(';')}?${q}`;
     fechar('ccxModalCob');
     await render();
-    showMsg(`Cobrança registrada (${seq}ª) para ${forn.nome}. Confira o e-mail que abriu no Outlook e clique em Enviar. Se não abriu, use "📋 Copiar texto".`, true);
+    showMsg(`Cobrança registrada (${seq}ª) para ${forn.nome}.`, true);
   }
 
   // ── cadastro de fornecedores ──
@@ -498,5 +509,5 @@ const CertCobranca = (() => {
 
   const fechar = id => $(id).classList.remove('show');
 
-  return { render, badge, chegou, abrirCobranca, copiar, enviar, salvarConfig, abrirForn, salvarForn, excluirForn, fechar };
+  return { render, badge, chegou, abrirCobranca, copiar, abrirEmail, registrar, salvarConfig, abrirForn, salvarForn, excluirForn, fechar };
 })();
