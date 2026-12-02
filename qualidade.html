@@ -1741,7 +1741,41 @@ async function carregarCerts(){
     return;
   }
   CERTS = data || [];
+  await desenhosDoAlmox();
 }
+
+// Desenhos do certificado, vindos da lista de compras do Almoxarifado: mesma O.C. (e mesmo pedido). Se a NF do certificado
+// bater com a NF recebida de algum item, só esses desenhos; senão, todos os da O.C. Só mostra (não grava): o que o usuário
+// digitar na coluna continua valendo.
+const SO_DIG = v => String(v == null ? '' : v).replace(/\D/g, '');
+async function desenhosDoAlmox(){
+  try {
+    const ocs = [...new Set(CERTS.filter(c => !(c.desenhos || '').trim()).map(c => SO_DIG(c.oc)).filter(Boolean))];
+    if (!ocs.length) return;
+    const itens = [];
+    for (let i = 0; i < ocs.length; i += 80){
+      const lote = ocs.slice(i, i + 80);
+      const vars = lote.flatMap(n => [n, n.replace(/\B(?=(\d{3})+(?!\d))/g, '.')]);
+      const { data } = await sb.from('almoxarifado_itens').select('oc, desenho, nf, nf_sistema, pedido_bruto, pedidos(numero_pedido)').in('oc', vars).not('desenho', 'is', null).limit(2000);
+      (data || []).forEach(x => itens.push(x));
+    }
+    const porOc = {};
+    itens.forEach(x => { const k = SO_DIG(x.oc); if (k && /\d/.test(x.desenho || '')) (porOc[k] = porOc[k] || []).push(x); });
+    const semZeros = v => SO_DIG(v).replace(/^0+/, '');
+    CERTS.forEach(c => {
+      c.desenhos_auto = null;
+      if ((c.desenhos || '').trim()) return;
+      let lst = porOc[SO_DIG(c.oc)] || [];
+      const peds = String(c.pedido || '').split(/[,;]+/).map(s => s.trim()).filter(Boolean);
+      if (peds.length){ const f = lst.filter(x => { const p = (x.pedidos && x.pedidos.numero_pedido) || x.pedido_bruto; return !p || peds.includes(p); }); lst = f; }
+      const nf = semZeros(c.nf);
+      if (nf){ const f = lst.filter(x => semZeros(x.nf) === nf || semZeros(x.nf_sistema) === nf); if (f.length) lst = f; }
+      const ds = [...new Set(lst.map(x => String(x.desenho).trim()).filter(Boolean))];
+      c.desenhos_auto = ds.length ? ds.join(', ') : null;
+    });
+  } catch (e){ console.warn('desenhos do almoxarifado:', e && e.message); }
+}
+const desenhosCert = c => (c.desenhos || '').trim() || c.desenhos_auto || '';
 
 async function checarServicoCert(){
   try {
@@ -1758,7 +1792,7 @@ function certsFiltrados(){
     if (CERT_FILTRO.pedido && (c.pedido || '') !== CERT_FILTRO.pedido) return false;
     if (CERT_FILTRO.status && c.leitura_status !== CERT_FILTRO.status) return false;
     if (!q) return true;
-    return [c.numero, c.oc, c.nf, c.pedido, c.fornecedor, c.usina, c.produto, c.norma, c.bitola, c.corrida, c.desenhos]
+    return [c.numero, c.oc, c.nf, c.pedido, c.fornecedor, c.usina, c.produto, c.norma, c.bitola, c.corrida, desenhosCert(c)]
       .some(v => String(v || '').toLowerCase().includes(q));
   });
 }
@@ -1808,7 +1842,9 @@ function renderTabelaRastreab(){
       <td><b>${esc(c.numero)}</b></td>
       ${cel(c, 'usina')}${cel(c, 'produto')}${cel(c, 'bitola')}${cel(c, 'norma')}${cel(c, 'corrida')}
       <td>${c.data_cert ? new Date(c.data_cert + 'T00:00:00').toLocaleDateString('pt-BR') : '—'}</td>
-      ${cel(c, 'desenhos', 'T-0000-1, ...')}
+      ${ed
+        ? `<td><input value="${esc(desenhosCert(c))}" placeholder="T-0000-1, ..." ${!(c.desenhos || '').trim() && c.desenhos_auto ? 'style="font-style:italic" title="Vindo do Almoxarifado (mesma O.C.). Se editar, passa a valer o que você digitar: ' + esc(c.desenhos_auto) + '"' : `title="${esc(desenhosCert(c))}"`} onchange="salvarCampoCert(${c.id}, 'desenhos', this.value)"></td>`
+        : `<td title="${esc(desenhosCert(c))}">${esc(desenhosCert(c) || '—')}</td>`}
       <td style="white-space:nowrap">${ed
         ? `<select onchange="mudarItemDatabook(${c.id}, this.value)" style="padding:3px 4px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:inherit;font-size:12px"><option value="">—</option>${Object.entries(CERT_ITENS_DB).map(([k, v]) => `<option value="${k}" ${c.item_databook === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`
         : esc(CERT_ITENS_DB[c.item_databook] || '—')}
@@ -2068,7 +2104,7 @@ async function abrirPdfCert(id){
 
 function exportarCertsCsv(){
   const cab = ['Pedido', 'O.C.', 'NF', 'Fornecedor', 'Nº certificado', 'Usina', 'Material', 'Bitola', 'Norma', 'Corrida', 'Data cert.', 'Desenhos', 'Leitura'];
-  const lin = certsFiltrados().map(c => [c.pedido, c.oc, c.nf, c.fornecedor, c.numero, c.usina, c.produto, c.bitola, c.norma, c.corrida, c.data_cert, c.desenhos, (CERT_LEIT[c.leitura_status] || [])[1]]);
+  const lin = certsFiltrados().map(c => [c.pedido, c.oc, c.nf, c.fornecedor, c.numero, c.usina, c.produto, c.bitola, c.norma, c.corrida, c.data_cert, desenhosCert(c), (CERT_LEIT[c.leitura_status] || [])[1]]);
   const csv = [cab, ...lin].map(r => r.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(';')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
