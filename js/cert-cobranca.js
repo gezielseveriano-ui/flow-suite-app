@@ -11,7 +11,7 @@
 //
 // Quem cobra: a 1ª cobrança é do Almoxarifado (ou Logística); da 2ª em
 // diante é da Qualidade. Todas as cobranças vão direto para o fornecedor
-// (Qualidade em cópia na 1ª). Admin faz as duas. Dar baixa ("Chegou") e cadastrar
+// (Lucas, Gerson, Vagner e Geziel sempre em cópia). Admin faz as duas. Dar baixa ("Chegou") e cadastrar
 // fornecedor: os quatro perfis.
 const CertCobranca = (() => {
   const PERFIS_1A = ['almoxarifado', 'logistica', 'admin'];
@@ -19,8 +19,8 @@ const CertCobranca = (() => {
   const PERFIS_EDITA = ['almoxarifado', 'logistica', 'qualidade', 'admin'];
   // a 1ª cobrança vai para Compras, com o fornecedor em cópia; da 2ª em diante
   // a Qualidade cobra o fornecedor direto
-  // responsável da Qualidade: em cópia na 1ª cobrança, faz as seguintes
-  const QUALIDADE = { nome: 'Vagner Lucio', email: 'vagner.lucio@mde.ind.br' };
+  // sempre em cópia, em toda cobrança
+  const CC_FIXO = ['lucas.vieira@mde.ind.br', 'gerson.cunha@mde.ind.br', 'vagner.lucio@mde.ind.br', 'geziel.lima@mde.ind.br'];
   const perfil = () => AUTH?.perfil;
   const podeEditar = () => PERFIS_EDITA.includes(perfil());
   const podePrimeira = () => PERFIS_1A.includes(perfil());
@@ -316,6 +316,7 @@ const CertCobranca = (() => {
         `Recebemos o material referente ${varias ? 'às notas fiscais abaixo' : 'à nota fiscal abaixo'} sem o certificado de qualidade:`,
         itens,
         `Solicitamos o envio ${varias ? 'dos certificados' : 'do certificado'} no prazo de até ${prazo} (${['', 'um', 'dois', 'três', 'quatro', 'cinco'][prazo] || prazo}) dia${prazo > 1 ? 's' : ''}, respondendo a este e-mail com ${varias ? 'os arquivos' : 'o arquivo'} em anexo.`,
+        `É obrigatório informar, no e-mail ou no próprio certificado, o número da nossa ordem de compra (O.C.) à qual ${varias ? 'cada certificado se refere' : 'o certificado se refere'}. Sem essa identificação, o certificado não poderá ser vinculado ao material recebido.`,
         'Reforçamos que o certificado de qualidade é documento obrigatório em todo fornecimento de matéria-prima para a MDE. Ele garante a rastreabilidade do material e faz parte da documentação técnica (data book) que entregamos aos nossos clientes. Sem ele, a liberação do material e a documentação do pedido ficam comprometidas.',
         'Pedimos que, nos próximos fornecimentos, o certificado seja enviado junto com a nota fiscal, para que essa situação não volte a acontecer.',
         'Agradecemos a atenção e a colaboração.',
@@ -328,6 +329,7 @@ const CertCobranca = (() => {
       `Reiteramos a solicitação enviada em ${fmtData(primeira)} (há ${diasEntre(primeira)} dias), que até o momento não teve retorno. ${varias ? 'Os certificados de qualidade abaixo continuam pendentes' : 'O certificado de qualidade abaixo continua pendente'}:`,
       itens,
       'Pedimos o envio com urgência. Essa pendência compromete a liberação do material e a documentação do nosso pedido junto ao cliente.',
+      `Ao enviar, é obrigatório informar o número da nossa ordem de compra (O.C.) à qual ${varias ? 'cada certificado se refere' : 'o certificado se refere'}.`,
       'Lembramos que toda matéria-prima fornecida à MDE deve vir acompanhada do certificado de qualidade, enviado junto com a nota fiscal.',
       `Caso ${varias ? 'os certificados já tenham sido enviados' : 'o certificado já tenha sido enviado'}, pedimos a gentileza de responder a este e-mail confirmando o envio.`,
       assinatura,
@@ -343,7 +345,7 @@ const CertCobranca = (() => {
     ENVIO = { forn, linhas: pend, seq };
     $('ccxCobTitulo').textContent = `${seq}ª cobrança — ${forn.nome}`;
     const para = listaEmails(forn.email_para);
-    const cc = seq <= 1 ? [...listaEmails(forn.email_cc), QUALIDADE.email, ...listaEmails(CFG.cc_padrao)] : [...listaEmails(forn.email_cc), ...listaEmails(CFG.cc_padrao)];
+    const cc = [...CC_FIXO, ...listaEmails(forn.email_cc), ...listaEmails(CFG.cc_padrao)];
     $('ccxPara').value = para.join('; ');
     $('ccxCc').value = [...new Set(cc)].filter(e => !para.includes(e)).join('; ');
     $('ccxAssunto').value = `${seq > 1 ? `${seq}ª COBRANÇA — ` : ''}MDE — Certificado de qualidade pendente — NF ${pend.map(x => x.nf).join(', ')}`;
