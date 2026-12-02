@@ -316,10 +316,10 @@ const CertCobranca = (() => {
         'Prezados,',
         `Recebemos o material referente ${varias ? 'às notas fiscais abaixo' : 'à nota fiscal abaixo'} sem o certificado de qualidade:`,
         itens,
-        `Solicitamos o envio ${varias ? 'dos certificados' : 'do certificado'} no prazo de até ${prazo} (${['', 'um', 'dois', 'três', 'quatro', 'cinco'][prazo] || prazo}) dia${prazo > 1 ? 's' : ''}, respondendo a este e-mail com ${varias ? 'os arquivos' : 'o arquivo'} em anexo.`,
-        `É obrigatório informar, no e-mail ou no próprio certificado, o número da nossa ordem de compra (O.C.) à qual ${varias ? 'cada certificado se refere' : 'o certificado se refere'}. Sem essa identificação, o certificado não poderá ser vinculado ao material recebido.`,
-        'Reforçamos que o certificado de qualidade é documento obrigatório em todo fornecimento de matéria-prima para a MDE. Ele garante a rastreabilidade do material e faz parte da documentação técnica (data book) que entregamos aos nossos clientes. Sem ele, a liberação do material e a documentação do pedido ficam comprometidas.',
-        'Pedimos que, nos próximos fornecimentos, o certificado seja enviado junto com a nota fiscal, para que essa situação não volte a acontecer.',
+        `Poderiam, por gentileza, nos enviar ${varias ? "os certificados" : "o certificado"} no prazo de até ${prazo} (${['', 'um', 'dois', 'três', 'quatro', 'cinco'][prazo] || prazo}) dia${prazo > 1 ? 's' : ''}, respondendo a este e-mail com ${varias ? "os arquivos" : "o arquivo"} em anexo?`,
+        `Para que possamos identificar corretamente o material, pedimos a gentileza de informar, no e-mail ou no próprio certificado, o número da nossa ordem de compra (O.C.) ${varias ? 'a que cada certificado se refere' : 'a que o certificado se refere'}.`,
+        'O certificado de qualidade é muito importante para a MDE: ele garante a rastreabilidade do material e compõe a documentação técnica (data book) que entregamos aos nossos clientes. Sem ele, não conseguimos concluir a liberação do material e a documentação do pedido.',
+        'Se possível, nos próximos fornecimentos, pedimos que o certificado acompanhe a nota fiscal. Assim evitamos novas solicitações como esta.',
         'Agradecemos a atenção e a colaboração.',
         assinatura,
       ].join('\n\n');
@@ -327,11 +327,11 @@ const CertCobranca = (() => {
     const primeira = linhas.flatMap(x => x.cobrancas).map(c => c.enviado_em).sort()[0];
     return [
       'Prezados,',
-      `Reiteramos a solicitação enviada em ${fmtData(primeira)} (há ${diasEntre(primeira)} dias), que até o momento não teve retorno. ${varias ? 'Os certificados de qualidade abaixo continuam pendentes' : 'O certificado de qualidade abaixo continua pendente'}:`,
+      `Gostaríamos de lembrar a solicitação enviada em ${fmtData(primeira)} (há ${diasEntre(primeira)} dias), que ainda não teve retorno. ${varias ? 'Os certificados de qualidade abaixo continuam pendentes' : 'O certificado de qualidade abaixo continua pendente'}:`,
       itens,
-      'Pedimos o envio com urgência. Essa pendência compromete a liberação do material e a documentação do nosso pedido junto ao cliente.',
-      `Ao enviar, é obrigatório informar o número da nossa ordem de compra (O.C.) à qual ${varias ? 'cada certificado se refere' : 'o certificado se refere'}.`,
-      'Lembramos que toda matéria-prima fornecida à MDE deve vir acompanhada do certificado de qualidade, enviado junto com a nota fiscal.',
+      'Poderiam, por gentileza, nos enviar o quanto antes? Essa pendência está impedindo a liberação do material e a conclusão da documentação do nosso pedido.',
+      `Ao enviar, pedimos a gentileza de informar o número da nossa ordem de compra (O.C.) ${varias ? 'a que cada certificado se refere' : 'a que o certificado se refere'}.`,
+      'Para os próximos fornecimentos, pedimos que o certificado acompanhe a nota fiscal.',
       `Caso ${varias ? 'os certificados já tenham sido enviados' : 'o certificado já tenha sido enviado'}, pedimos a gentileza de responder a este e-mail confirmando o envio.`,
       assinatura,
     ].join('\n\n');
