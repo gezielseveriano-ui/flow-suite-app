@@ -1741,7 +1741,29 @@ async function carregarCerts(){
     return;
   }
   CERTS = data || [];
+  await replicarCertIrmaos();
   await desenhosDoAlmox();
+}
+
+// Um certificado para várias NFs/O.C.s: o almoxarife lança o MESMO nº em cada linha e o PDF só é lido uma vez.
+// Aqui as linhas com o mesmo nº (ainda sem PDF) recebem os dados da linha já lida (usina, material, data, PDF...),
+// mesmo repetindo. O PDF só é compartilhado quando a linha é do mesmo pedido (já está na pasta dele); de outro
+// pedido, copia os dados e fica "conferir" para enviar o PDF àquele pedido.
+async function replicarCertIrmaos(){
+  if (SOMENTE_LEITURA) return;
+  const lidas = new Map();
+  CERTS.filter(c => c.arquivo && c.leitura_status && c.leitura_status !== 'pendente' && chaveCert(c.numero))
+       .forEach(c => { const k = chaveCert(c.numero); if (!lidas.has(k) || certArquivado(c)) lidas.set(k, c); });
+  for (const f of CERTS){
+    const k = chaveCert(f.numero), o = lidas.get(k);
+    if (!k || !o || o.id === f.id || f.arquivo) continue;
+    const mesmoPed = pedidosDoCert(f).length && pedidosDoCert(f).every(p => pedidosDoCert(o).map(nomePastaPedido).includes(nomePastaPedido(p)));
+    const d = { usina: o.usina, produto: o.produto, norma: o.norma, bitola: o.bitola, corrida: o.corrida, data_cert: o.data_cert,
+      lido_em: new Date().toISOString(), leitura_status: mesmoPed ? o.leitura_status : 'conferir' };
+    if (mesmoPed) d.arquivo = o.arquivo;
+    if (!f.item_databook && o.item_databook) d.item_databook = o.item_databook;
+    try { await gravarCert(d, f.id); Object.assign(f, d); } catch (e){ console.warn('replicar certificado', e.message); }
+  }
 }
 
 // Desenhos do certificado, vindos da lista de compras do Almoxarifado: mesma O.C. (e mesmo pedido). Se a NF do certificado
