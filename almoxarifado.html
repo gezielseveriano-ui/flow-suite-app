@@ -205,6 +205,8 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
 .lote-bar .lote-chk input{width:15px;height:15px}
 .lote-alvo{font-size:11.5px;color:var(--text2)}
 .somente-leitura .so-editor{display:none !important}
+.somente-leitura:not(.prot-liberado) .so-prot{display:none !important}
+.prot-liberado .somente-leitura-msg{display:none}
 .aviso-leitura{margin:0 0 12px;padding:8px 14px;border-radius:10px;background:#FEF3C7;color:#92400E;font-size:12.5px}
 .edit-input:disabled{background:transparent;border-color:transparent;color:var(--text)}
 </style>
@@ -537,7 +539,7 @@ function clearMsg(){ document.getElementById('msgBox').classList.remove('show');
 
 const PERFIS_EDITAM_ALMOX = ['almoxarifado', 'logistica', 'admin'];
 let PODE_EDITAR = false;
-let PODE_CERT = false; // lançar nº de certificado na NF do protocolo: almoxarifado, logística, qualidade e admin (o banco já permite, sql/087)
+let PODE_CERT = false; // protocolo de NF (gerar, lançar NF/certificado): almoxarifado, logística, admin e qualidade (sql/097)
 let PEDIDO_BRUTOS = {};
 const RO = () => PODE_EDITAR ? '' : 'disabled'; // atributo dos campos editáveis da tabela
 
@@ -548,6 +550,7 @@ async function init(){
   // visualizando (o banco também recusa a escrita -- ver sql/066, 073, 075)
   PODE_EDITAR = PERFIS_EDITAM_ALMOX.includes(AUTH.perfil);
   PODE_CERT = PODE_EDITAR || AUTH.perfil === 'qualidade';
+  if (PODE_CERT && !PODE_EDITAR) document.body.classList.add('prot-liberado');
   if (!PODE_EDITAR){
     document.body.classList.add('somente-leitura');
     document.getElementById('avisoLeitura').style.display = '';
@@ -2194,7 +2197,7 @@ async function renderProtocolo(modo){
     </div>
     <div class="tbl-wrap" id="protGerados"></div>` : `
     <div class="aviso-leitura somente-leitura-msg">Gerar protocolo é só pelo Almoxarifado, Logística ou Administrador. Os protocolos já gerados estão na aba "Protocolos gerados".</div>
-    <div class="so-editor">
+    <div class="so-prot">
       <div class="prot-sec">Gerar protocolo — O.C./NF lançadas e ainda sem protocolo</div>
       <div class="search-row">
         <input class="main" id="protBusca" placeholder="🔍 Filtrar por NF, O.C., fornecedor ou pedido..." oninput="renderPendentesProtocolo()">
@@ -2461,18 +2464,18 @@ function renderDetalheProtocolo(id){
   const ls = ordenarLinhasProt(p.protocolos_nf_itens || []);
   document.getElementById('protDetTd' + id).innerHTML = `
     <table class="dtbl">
-      <thead><tr><th>NF</th><th>O.C.</th><th>Fornecedor</th><th>Data</th><th>Pedido</th><th>Certificado</th>${CERT_MP_ON ? '<th title="Número(s) do certificado de matéria-prima desta NF">Nº do certificado</th>' : ''}<th class="so-editor"></th></tr></thead>
+      <thead><tr><th>NF</th><th>O.C.</th><th>Fornecedor</th><th>Data</th><th>Pedido</th><th>Certificado</th>${CERT_MP_ON ? '<th title="Número(s) do certificado de matéria-prima desta NF">Nº do certificado</th>' : ''}<th class="so-prot"></th></tr></thead>
       <tbody>${ls.map(l => `
         <tr><td>${esc(l.nf)}</td><td>${l.oc ? `<a href="#" class="oc-link" title="Ver os itens desta O.C." onclick="event.preventDefault();toggleItensOcProt(${l.id})">${esc(l.oc)} <span id="ocSeta${l.id}">▸</span></a>` : '—'}</td><td>${esc(l.fornecedor || '—')}</td><td>${fmtData(l.data_nf) || '—'}</td><td>${esc(l.pedido || '—')}</td>
-          <td>${PODE_EDITAR
+          <td>${PODE_CERT
             ? `<select class="cert" onchange="mudarCertificadoProt(${p.id}, ${l.id}, this)">${Object.entries(LABEL_CERT).map(([v, t]) => `<option value="${v}" ${l.certificado === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`
             : LABEL_CERT[l.certificado]}</td>
           ${CERT_MP_ON ? `<td>${(l.certificados_mp || []).map(c => `<span class="cert-chip ${esc(c.leitura_status)}" title="${c.leitura_status === 'lido' ? 'Certificado lido pela Qualidade' : c.leitura_status === 'conferir' ? 'Leitura precisa de conferência' : 'Ainda não lido pela Qualidade'}">${esc(c.numero)}${PODE_CERT ? ` <a onclick="removerCertProt(${p.id}, ${l.id}, ${c.id})" title="Tirar este certificado">✕</a>` : ''}</span>`).join('')}${PODE_CERT ? `<input class="edit-input txt" id="certNovo${l.id}" placeholder="+ nº do certificado" onchange="adicionarCertProt(${p.id}, ${l.id})">` : ''}</td>` : ''}
-          <td class="so-editor"><span class="btn" onclick="removerLinhaProt(${p.id}, ${l.id})" title="Tirar esta NF do protocolo">✕</span></td></tr>
+          <td class="so-prot"><span class="btn" onclick="removerLinhaProt(${p.id}, ${l.id})" title="Tirar esta NF do protocolo">✕</span></td></tr>
         <tr id="ocItens${l.id}" style="display:none"><td colspan="8" style="background:var(--bg3);padding:8px 14px" data-oc="${esc(l.oc || '')}" data-nf="${esc(l.nf)}"></td></tr>`).join('')}</tbody>
-      ${PODE_EDITAR ? `<tfoot>${linhaFormNfManual('protNova' + p.id, `adicionarNfManualProt(${p.id})`, CERT_MP_ON)}</tfoot>` : ''}
+      ${PODE_CERT ? `<tfoot>${linhaFormNfManual('protNova' + p.id, `adicionarNfManualProt(${p.id})`, CERT_MP_ON)}</tfoot>` : ''}
     </table>
-    <div class="so-editor" style="margin-top:8px;display:flex;justify-content:space-between;align-items:center">
+    <div class="so-prot" style="margin-top:8px;display:flex;justify-content:space-between;align-items:center">
       <span class="prot-dica">Use a última linha para lançar à mão uma NF fora da lista de compras (manutenção, serviço etc.).</span>
       <span class="btn btn-baixa" onclick="excluirProtocolo(${p.id})">Excluir protocolo</span>
     </div>`;
