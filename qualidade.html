@@ -1587,6 +1587,12 @@ function renderCaixaCert(){
     <button class="btn" onclick="irRastreab()" title="Ver de novo o que tem na pasta">↻</button></div>`;
 }
 
+// nº que o almoxarife já lançou nas NFs e cujo PDF ainda não foi lido: o leitor procura ESTES nos certificados primeiro
+// (acha o nº mesmo em certificado sem número próprio e separa PDF com vários certificados por eles)
+function numerosEsperadosCert(){
+  return [...new Set(CERTS.filter(c => c.numero && !c.arquivo).map(c => String(c.numero).trim()).filter(Boolean))].slice(0, 2000);
+}
+
 async function processarCaixaCert(){
   if (CERT_LENDO) return;
   const novos = resumoRecebidos().novos;
@@ -1596,7 +1602,7 @@ async function processarCaixaCert(){
     for (let i = 0; i < novos.length; i++){
       iniciarProgressoCert(i + 1, novos.length, novos[i].nome);
       try {
-        const r = await fetch(CERT_SERVICO + '/ler-recebido', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ arquivo: novos[i].arquivo }) });
+        const r = await fetch(CERT_SERVICO + '/ler-recebido', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ arquivo: novos[i].arquivo, esperados: numerosEsperadosCert() }) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.detail || ('Leitor respondeu ' + r.status));
         res.push(await processarResultadoLeitura(j, novos[i].nome, null));
@@ -1989,7 +1995,7 @@ async function lerPdfsCert(inp){
 
 async function lerUmPdfCert(file, alvoId){
   const b64 = await arquivoParaBase64(file);
-  const r = await fetch(CERT_SERVICO + '/ler', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: file.name, base64: b64 }) });
+  const r = await fetch(CERT_SERVICO + '/ler', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: file.name, base64: b64, esperados: numerosEsperadosCert() }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.detail || ('Leitor respondeu ' + r.status));
   return processarResultadoLeitura(j, file.name, alvoId);
