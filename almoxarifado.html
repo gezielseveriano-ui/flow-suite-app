@@ -537,6 +537,7 @@ function clearMsg(){ document.getElementById('msgBox').classList.remove('show');
 
 const PERFIS_EDITAM_ALMOX = ['almoxarifado', 'logistica', 'admin'];
 let PODE_EDITAR = false;
+let PODE_CERT = false; // lançar nº de certificado na NF do protocolo: almoxarifado, logística, qualidade e admin (o banco já permite, sql/087)
 let PEDIDO_BRUTOS = {};
 const RO = () => PODE_EDITAR ? '' : 'disabled'; // atributo dos campos editáveis da tabela
 
@@ -546,6 +547,7 @@ async function init(){
   // todo perfil entra; quem não é almoxarifado/logística/admin fica só
   // visualizando (o banco também recusa a escrita -- ver sql/066, 073, 075)
   PODE_EDITAR = PERFIS_EDITAM_ALMOX.includes(AUTH.perfil);
+  PODE_CERT = PODE_EDITAR || AUTH.perfil === 'qualidade';
   if (!PODE_EDITAR){
     document.body.classList.add('somente-leitura');
     document.getElementById('avisoLeitura').style.display = '';
@@ -2465,7 +2467,7 @@ function renderDetalheProtocolo(id){
           <td>${PODE_EDITAR
             ? `<select class="cert" onchange="mudarCertificadoProt(${p.id}, ${l.id}, this)">${Object.entries(LABEL_CERT).map(([v, t]) => `<option value="${v}" ${l.certificado === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`
             : LABEL_CERT[l.certificado]}</td>
-          ${CERT_MP_ON ? `<td>${(l.certificados_mp || []).map(c => `<span class="cert-chip ${esc(c.leitura_status)}" title="${c.leitura_status === 'lido' ? 'Certificado lido pela Qualidade' : c.leitura_status === 'conferir' ? 'Leitura precisa de conferência' : 'Ainda não lido pela Qualidade'}">${esc(c.numero)}${PODE_EDITAR ? ` <a onclick="removerCertProt(${p.id}, ${l.id}, ${c.id})" title="Tirar este certificado">✕</a>` : ''}</span>`).join('')}${PODE_EDITAR ? `<input class="edit-input txt" id="certNovo${l.id}" placeholder="+ nº do certificado" onchange="adicionarCertProt(${p.id}, ${l.id})">` : ''}</td>` : ''}
+          ${CERT_MP_ON ? `<td>${(l.certificados_mp || []).map(c => `<span class="cert-chip ${esc(c.leitura_status)}" title="${c.leitura_status === 'lido' ? 'Certificado lido pela Qualidade' : c.leitura_status === 'conferir' ? 'Leitura precisa de conferência' : 'Ainda não lido pela Qualidade'}">${esc(c.numero)}${PODE_CERT ? ` <a onclick="removerCertProt(${p.id}, ${l.id}, ${c.id})" title="Tirar este certificado">✕</a>` : ''}</span>`).join('')}${PODE_CERT ? `<input class="edit-input txt" id="certNovo${l.id}" placeholder="+ nº do certificado" onchange="adicionarCertProt(${p.id}, ${l.id})">` : ''}</td>` : ''}
           <td class="so-editor"><span class="btn" onclick="removerLinhaProt(${p.id}, ${l.id})" title="Tirar esta NF do protocolo">✕</span></td></tr>
         <tr id="ocItens${l.id}" style="display:none"><td colspan="8" style="background:var(--bg3);padding:8px 14px" data-oc="${esc(l.oc || '')}" data-nf="${esc(l.nf)}"></td></tr>`).join('')}</tbody>
       ${PODE_EDITAR ? `<tfoot>${linhaFormNfManual('protNova' + p.id, `adicionarNfManualProt(${p.id})`, CERT_MP_ON)}</tfoot>` : ''}
