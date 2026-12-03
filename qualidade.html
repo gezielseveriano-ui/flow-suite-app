@@ -1645,6 +1645,13 @@ async function moverSemPedidoCert(c){
 
 async function arquivarCert(c){
   if (!c.arquivo) return `${c.numero}: ainda sem PDF lido`;
+  // mesmo nº já arquivado na pasta do mesmo pedido (um certificado para várias NFs): usa esse PDF, não tenta mover de novo
+  const irmao = CERTS.find(x => x.id !== c.id && x.arquivo && certArquivado(x) && chaveCert(x.numero) === chaveCert(c.numero));
+  if (irmao && irmao.arquivo !== c.arquivo && pedidosDoCert(c).length && pedidosDoCert(c).every(p => pedidosDoCert(irmao).map(nomePastaPedido).includes(nomePastaPedido(p)))){
+    await sb.from('certificados_mp').update({ arquivo: irmao.arquivo }).eq('id', c.id);
+    c.arquivo = irmao.arquivo;
+    return `${c.numero} → já estava na pasta do pedido`;
+  }
   if (!pedidosDoCert(c).length) return await moverSemPedidoCert(c);
   if (!c.item_databook) return `${c.numero}: escolha o item do Databook`;
   const r = await fetch(CERT_SERVICO + '/arquivar', { method: 'POST', headers: { 'Content-Type': 'application/json' },
