@@ -1616,6 +1616,8 @@ async function processarCaixaCert(){
   } catch (e){ res.push('Erro: ' + e.message); }
   CERT_LENDO = false;
   await carregarCerts(); await carregarRecebidos(); renderRastreab();
+  const nNaoLidos = res.filter(r => /CERTIFICADOS NÃO LIDOS/.test(r)).length;
+  if (nNaoLidos) res.push(`⚠ ${nNaoLidos} certificado(s) não puderam ser lidos. Por favor, verifique a pasta CERTIFICADOS NÃO LIDOS e escaneie novamente.`);
   showMsg(res.length ? res.join(' · ') : 'Nada para processar na caixa de entrada.', !res.some(r => /erro|não consegui/i.test(r)));
 }
 
@@ -2095,7 +2097,7 @@ async function processarLeituraCert(j, nomeArq, alvoId){
       ligadoAuto = linha;
     }
   }
-  if (!alvo && !c.certificado) return `${nomeArq}: não consegui ler o nº do certificado (o PDF continua na caixa de entrada)`;
+  if (!alvo && !c.certificado) return await moverNaoLidoCert(nomeArq, j.arquivo);
   const status = aviso === 'conferir' || !c.certificado || nCampos < 3 ? 'conferir' : 'lido';
   const dados = { ...lido, leitura_status: status, lido_em: new Date().toISOString() };
   // validade/fabricação (tinta) vai em observacao; não sobrescreve o que a Qualidade já escreveu
@@ -2121,6 +2123,18 @@ async function processarLeituraCert(j, nomeArq, alvoId){
   // ninguém lançou este nº numa NF ainda: sai da caixa de entrada e espera em CERTIFICADOS SEM PEDIDO
   const mov = lido.arquivo ? await moverSemPedidoCert({ id: novoId, numero: c.certificado, arquivo: lido.arquivo }) : '';
   return `${c.certificado}: lido, mas o almoxarife ainda não lançou este nº em nenhuma NF (linha amarela)` + (mov.includes('→') ? ` · PDF em ${CERT_PASTA_SEM_PEDIDO}` : ` · ${mov}`);
+}
+
+// o leitor não achou o nº: o PDF sai da caixa de entrada e vai para CERTIFICADOS NÃO LIDOS, pra equipe conferir e escanear de novo
+async function moverNaoLidoCert(nomeArq, arquivo){
+  const aviso = 'não consegui ler o nº do certificado';
+  if (!arquivo) return `${nomeArq}: ${aviso}`;
+  try {
+    const r = await fetch(CERT_SERVICO + '/nao-lido', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ arquivo }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.detail || r.status);
+    return `${nomeArq}: ${aviso} → foi para a pasta CERTIFICADOS NÃO LIDOS`;
+  } catch (e){ return `${nomeArq}: ${aviso} (o PDF continua na caixa de entrada: ${e.message})`; }
 }
 
 // grava (update se tem id, insert se não); tolera o sql/088 ainda não rodado
