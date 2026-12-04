@@ -2287,8 +2287,19 @@ function adicionarNfManualGerar(){
   if (!linhas) return;
   const linha = linhas[0];
   const k = chaveOcNf(linha.oc, linha.nf);
-  if (PROT_MANUAIS.some(m => chaveOcNf(m.oc, m.nf) === k) || PROT_PENDENTES.some(g => g.chave === k)){
-    showMsg('Essa NF já está na lista — marque ela na tabela abaixo.', false); return;
+  if (PROT_MANUAIS.some(m => chaveOcNf(m.oc, m.nf) === k)){
+    showMsg('Essa NF já está na lista de NF fora da lista de compras, logo abaixo.', false); return;
+  }
+  const pend = PROT_PENDENTES.find(g => g.chave === k);
+  if (pend){
+    // já existe, só estava escondida pelo filtro "NF recebida desde": marca e abre o filtro para ela aparecer
+    const campoDesde = document.getElementById('protDesde');
+    if (campoDesde && campoDesde.value && (!pend.data_nf || pend.data_nf < campoDesde.value)) campoDesde.value = pend.data_nf || '';
+    PROT_SEL.add(pend.chave);
+    limparFormNfManual('protNovaGer');
+    renderPendentesProtocolo();
+    showMsg(`A NF ${pend.nf} (O.C. ${pend.oc || '—'}) já estava nas pendentes${pend.data_nf ? ' (recebida em ' + pend.data_nf.split('-').reverse().join('/') + ')' : ' (sem data de recebimento)'} — marquei ela na tabela abaixo.`, true);
+    return;
   }
   PROT_MANUAIS.push(linha);
   clearMsg();
