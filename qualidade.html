@@ -2113,7 +2113,8 @@ async function processarLeituraCert(j, nomeArq, alvoId){
     }
   }
   if (!alvo && !c.certificado) return await moverNaoLidoCert(nomeArq, j.arquivo);
-  const status = aviso === 'conferir' || !c.certificado || nCampos < 3 ? 'conferir' : 'lido';
+  // lido = nº lido + fornecedor identificado + ao menos 2 campos (relatório de ultrassom, comerciais etc. não têm norma/bitola/corrida)
+  const status = aviso === 'conferir' || !c.certificado || nCampos < (lido.usina ? 2 : 3) ? 'conferir' : 'lido';
   const dados = { ...lido, leitura_status: status, lido_em: new Date().toISOString() };
   // validade/fabricação (tinta) vai em observacao; não sobrescreve o que a Qualidade já escreveu
   if (c.observacao && !(alvo && alvo.observacao)) dados.observacao = c.observacao;
