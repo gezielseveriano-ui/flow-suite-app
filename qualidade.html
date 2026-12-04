@@ -1616,9 +1616,24 @@ async function processarCaixaCert(){
   } catch (e){ res.push('Erro: ' + e.message); }
   CERT_LENDO = false;
   await carregarCerts(); await carregarRecebidos(); renderRastreab();
-  const nNaoLidos = res.filter(r => /CERTIFICADOS NÃO LIDOS/.test(r)).length;
-  if (nNaoLidos) res.push(`⚠ ${nNaoLidos} certificado(s) não puderam ser lidos. Por favor, verifique a pasta CERTIFICADOS NÃO LIDOS e escaneie novamente.`);
-  showMsg(res.length ? res.join(' · ') : 'Nada para processar na caixa de entrada.', !res.some(r => /erro|não consegui/i.test(r)));
+  // resumo por grupo (em vez de uma linha só com tudo)
+  const grupo = { erro: [], naoLido: [], semNF: [], conferir: [], ok: [] };
+  res.forEach(r => {
+    if (/: erro |^Erro/.test(r)) grupo.erro.push(r);
+    else if (/CERTIFICADOS NÃO LIDOS/.test(r)) grupo.naoLido.push(r);
+    else if (/não lançou/.test(r)) grupo.semNF.push(r);
+    else if (/conferir/i.test(r)) grupo.conferir.push(r);
+    else grupo.ok.push(r);
+  });
+  const nome = r => String(r).split(':')[0].replace(/\.pdf$/i, '').trim();
+  const linhas = [];
+  if (grupo.ok.length) linhas.push(`✅ ${grupo.ok.length} certificado(s) lido(s) e ligado(s) à NF, já na pasta do pedido.`);
+  if (grupo.conferir.length) linhas.push(`🟡 ${grupo.conferir.length} para conferir os campos (aba "Para conferir"): ${grupo.conferir.map(nome).join(', ')}.`);
+  if (grupo.semNF.length) linhas.push(`🟠 ${grupo.semNF.length} lido(s), mas o almoxarife ainda não lançou o nº em nenhuma NF (foram para CERTIFICADOS SEM PEDIDO): ${grupo.semNF.map(nome).join(', ')}.`);
+  if (grupo.naoLido.length) linhas.push(`⚠ ${grupo.naoLido.length} não puderam ser lidos. Por favor, verifique a pasta CERTIFICADOS NÃO LIDOS e escaneie novamente: ${grupo.naoLido.map(nome).join(', ')}.`);
+  if (grupo.erro.length) linhas.push(`❌ ${grupo.erro.length} com erro: ${grupo.erro.join(' · ')}`);
+  const box = document.getElementById('msgBox'); if (box) box.style.whiteSpace = 'pre-line';
+  showMsg(linhas.length ? linhas.join('\n') : 'Nada para processar na caixa de entrada.', !grupo.erro.length && !grupo.naoLido.length);
 }
 
 // Databooks abertos (com a pasta e os itens): nem todo pedido tem um
