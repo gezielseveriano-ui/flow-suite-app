@@ -88,6 +88,7 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
 .empty{text-align:center;padding:3rem 2rem;color:var(--text2);font-size:13px}
 
 .tbl-wrap{overflow-x:auto;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-sm)}
+.tbl-wrap.rt-scroll{max-height:calc(100vh - 150px);overflow:auto}  /* barra horizontal sempre visivel, cabecalho fixo */
 .dtbl{width:100%;border-collapse:collapse;font-size:12px}
 .dtbl thead th{text-align:left;padding:8px 10px;color:var(--text2);border-bottom:1px solid var(--border);font-weight:500;white-space:nowrap;background:var(--bg3);position:sticky;top:0}
 .dtbl tbody tr{border-bottom:1px solid var(--border);cursor:pointer}
@@ -1897,7 +1898,7 @@ function renderTabelaRastreab(){
   const cel = (c, campo, ph) => ed
     ? `<td><input value="${esc(c[campo] || '')}" placeholder="${ph || ''}" ${campo === 'produto' && c.observacao ? `title="${esc(c.observacao)}"` : ''} onchange="salvarCampoCert(${c.id}, '${campo}', this.value)"></td>`
     : `<td>${esc(c[campo] || '—')}</td>`;
-  wrap.innerHTML = `<div class="tbl-wrap"><table class="dtbl rt-tbl">
+  wrap.innerHTML = `<div class="tbl-wrap rt-scroll"><table class="dtbl rt-tbl">
     <thead><tr><th>Pedido</th><th>O.C.</th><th>NF</th><th>Fornecedor</th><th>Nº certificado</th><th>Usina</th><th>Material</th><th>Bitola</th><th>Norma</th><th>Corrida</th><th>Data cert.</th><th>Desenhos</th><th title="Item do Databook onde o certificado entra (o leitor sugere; você confere)">Item do Databook</th><th>Leitura</th><th></th></tr></thead>
     <tbody>${lista.map(c => {
       const [cls, lbl] = CERT_LEIT[c.leitura_status] || CERT_LEIT.pendente;
