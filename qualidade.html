@@ -1787,10 +1787,10 @@ async function replicarCertIrmaos(){
   for (const f of CERTS){
     const k = chaveCert(f.numero), o = lidas.get(k);
     if (!k || !o || o.id === f.id || f.arquivo) continue;
-    const mesmoPed = pedidosDoCert(f).length && pedidosDoCert(f).every(p => pedidosDoCert(o).map(nomePastaPedido).includes(nomePastaPedido(p)));
+
     const d = { usina: o.usina, produto: o.produto, norma: o.norma, bitola: o.bitola, corrida: o.corrida, data_cert: o.data_cert,
-      lido_em: new Date().toISOString(), leitura_status: mesmoPed ? o.leitura_status : 'conferir' };
-    if (mesmoPed) d.arquivo = o.arquivo;
+      lido_em: new Date().toISOString(), leitura_status: o.leitura_status, arquivo: o.arquivo };
+    // de outro pedido: liga ao mesmo PDF; "Organizar pastas" (ou Processar) copia o PDF para a pasta deste pedido
     if (!f.item_databook && o.item_databook) d.item_databook = o.item_databook;
     try { await gravarCert(d, f.id); Object.assign(f, d); } catch (e){ console.warn('replicar certificado', e.message); }
   }
