@@ -1618,17 +1618,19 @@ async function processarCaixaCert(){
   CERT_LENDO = false;
   await carregarCerts(); await carregarRecebidos(); renderRastreab();
   // resumo por grupo (em vez de uma linha só com tudo)
-  const grupo = { erro: [], naoLido: [], semNF: [], conferir: [], ok: [] };
+  const grupo = { erro: [], naoLido: [], semNF: [], conferir: [], ok: [], movido: [] };
   res.forEach(r => {
     if (/: erro |^Erro/.test(r)) grupo.erro.push(r);
     else if (/CERTIFICADOS NÃO LIDOS/.test(r)) grupo.naoLido.push(r);
     else if (/não lançou/.test(r)) grupo.semNF.push(r);
     else if (/conferir/i.test(r)) grupo.conferir.push(r);
-    else grupo.ok.push(r);
+    else if (/lido e ligado/.test(r)) grupo.ok.push(r);
+    else grupo.movido.push(r);   // só mudou o PDF de pasta (não é leitura nova)
   });
   const nome = r => String(r).split(':')[0].replace(/\.pdf$/i, '').trim();
   const linhas = [];
   if (grupo.ok.length) linhas.push(`✅ ${grupo.ok.length} certificado(s) lido(s) e ligado(s) à NF, já na pasta do pedido.`);
+  if (grupo.movido.length) linhas.push(`📁 ${grupo.movido.length} PDF(s) levado(s) para a pasta do pedido (sem leitura nova).`);
   if (grupo.conferir.length) linhas.push(`🟡 ${grupo.conferir.length} para conferir os campos (aba "Para conferir"): ${grupo.conferir.map(nome).join(', ')}.`);
   if (grupo.semNF.length) linhas.push(`🟠 ${grupo.semNF.length} lido(s), mas o almoxarife ainda não lançou o nº em nenhuma NF (foram para CERTIFICADOS SEM PEDIDO): ${grupo.semNF.map(nome).join(', ')}.`);
   if (grupo.naoLido.length) linhas.push(`⚠ ${grupo.naoLido.length} não puderam ser lidos. Por favor, verifique a pasta CERTIFICADOS NÃO LIDOS e escaneie novamente: ${grupo.naoLido.map(nome).join(', ')}.`);
