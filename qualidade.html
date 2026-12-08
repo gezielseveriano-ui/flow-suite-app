@@ -1903,7 +1903,7 @@ function renderTabelaRastreab(){
     ? `<td><input value="${esc(c[campo] || '')}" placeholder="${ph || ''}" ${campo === 'produto' && c.observacao ? `title="${esc(c.observacao)}"` : ''} onchange="salvarCampoCert(${c.id}, '${campo}', this.value)"></td>`
     : `<td>${esc(c[campo] || '—')}</td>`;
   wrap.innerHTML = `<div class="tbl-wrap" id="rtWrap"><table class="dtbl rt-tbl">
-    <thead><tr><th>Pedido</th><th>O.C.</th><th>NF</th><th>Fornecedor</th><th>Nº certificado</th><th>Usina</th><th>Material</th><th>Bitola</th><th>Norma</th><th>Corrida</th><th>Data cert.</th><th>Desenhos</th><th title="Item do Databook onde o certificado entra (o leitor sugere; você confere)">Item do Databook</th><th>Leitura</th><th></th></tr></thead>
+    <thead><tr><th>Pedido</th><th>O.C.</th><th>NF</th><th>Fornecedor</th><th>Nº certificado</th><th>Usina</th><th>Material</th><th>Bitola</th><th>Norma</th><th>Corrida</th><th>Data cert.</th><th>Desenhos</th><th title="Item do Databook onde o certificado entra (o leitor sugere; você confere)">Item do Databook</th><th>Leitura</th><th></th><th title="Dia em que o sistema leu o PDF">Lido em</th></tr></thead>
     <tbody>${lista.map(c => {
       const [cls, lbl] = CERT_LEIT[c.leitura_status] || CERT_LEIT.pendente;
       return `<tr class="${c.protocolo_item_id ? '' : 'rt-solto'}" ${c.protocolo_item_id ? '' : 'title="Lido do PDF, mas o almoxarife ainda não lançou este nº em nenhuma NF"'}>
@@ -1929,7 +1929,8 @@ function renderTabelaRastreab(){
         ${c.arquivo && c.item_databook && !c.enviado_databook_em ? `<button class="btn btn-sm so-editor" title="Copiar o PDF para a pasta do item no Databook do pedido" onclick="enviarUmCertDatabook(${c.id})" ${CERT_SERVICO_ON ? '' : 'disabled'}>📘 Enviar</button>` : ''}
         <button class="btn btn-sm so-editor" title="Ler o PDF deste certificado" onclick="escolherPdfCert(${c.id})" ${CERT_SERVICO_ON ? '' : 'disabled'}>🔍 Ler</button>
         <button class="btn btn-sm so-editor" title="Apagar este certificado" onclick="apagarCert(${c.id})">✕</button>
-      </td></tr>`;
+      </td>
+      <td style="white-space:nowrap" ${c.lido_em ? `title="${esc(new Date(c.lido_em).toLocaleString('pt-BR'))}"` : ''}>${c.lido_em ? new Date(c.lido_em).toLocaleDateString('pt-BR') : '—'}</td></tr>`;
     }).join('')}</tbody></table></div>`;
   conectarBarraFlutuanteCert();
 }
@@ -2230,8 +2231,8 @@ async function abrirPdfCert(id){
 }
 
 function exportarCertsCsv(){
-  const cab = ['Pedido', 'O.C.', 'NF', 'Fornecedor', 'Nº certificado', 'Usina', 'Material', 'Bitola', 'Norma', 'Corrida', 'Data cert.', 'Desenhos', 'Leitura'];
-  const lin = certsFiltrados().map(c => [c.pedido, c.oc, c.nf, c.fornecedor, c.numero, c.usina, c.produto, c.bitola, c.norma, c.corrida, c.data_cert, desenhosCert(c), (CERT_LEIT[c.leitura_status] || [])[1]]);
+  const cab = ['Pedido', 'O.C.', 'NF', 'Fornecedor', 'Nº certificado', 'Usina', 'Material', 'Bitola', 'Norma', 'Corrida', 'Data cert.', 'Desenhos', 'Leitura', 'Lido em'];
+  const lin = certsFiltrados().map(c => [c.pedido, c.oc, c.nf, c.fornecedor, c.numero, c.usina, c.produto, c.bitola, c.norma, c.corrida, c.data_cert, desenhosCert(c), (CERT_LEIT[c.leitura_status] || [])[1], c.lido_em ? new Date(c.lido_em).toLocaleDateString('pt-BR') : '']);
   const csv = [cab, ...lin].map(r => r.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(';')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
