@@ -1951,7 +1951,8 @@ function garantirBarraFlutuanteCert(){
   });
   window.addEventListener('resize', posicionarBarraFlutuanteCert);
   setInterval(posicionarBarraFlutuanteCert, 500);  // some ao trocar de aba
-  document.addEventListener('scroll', posicionarBarraFlutuanteCert, { passive: true, capture: true });  // a rolagem é do .content, não da janela
+  // a rolagem da página é do .content, não da janela; ignora a rolagem da própria barra/tabela (senão desfaz o arrasto)
+  document.addEventListener('scroll', e => { if (e.target === floatScrollEl || (e.target && e.target.id === 'rtWrap')) return; posicionarBarraFlutuanteCert(); }, { passive: true, capture: true });
 }
 function posicionarBarraFlutuanteCert(){
   if (!floatScrollEl) return;
@@ -1964,7 +1965,7 @@ function posicionarBarraFlutuanteCert(){
   floatScrollEl.style.left = rect.left + 'px';
   floatScrollEl.style.width = rect.width + 'px';
   floatScrollInner.style.width = w.scrollWidth + 'px';
-  if (!floatScrollSyncing){ floatScrollSyncing = true; floatScrollEl.scrollLeft = w.scrollLeft; floatScrollSyncing = false; }
+  if (!floatScrollEl.classList.contains('show')){ floatScrollSyncing = true; floatScrollEl.scrollLeft = w.scrollLeft; floatScrollSyncing = false; }  // só ao aparecer; depois os dois se sincronizam pelos próprios eventos
   floatScrollEl.classList.add('show');
 }
 function conectarBarraFlutuanteCert(){
