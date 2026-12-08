@@ -88,7 +88,9 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
 .empty{text-align:center;padding:3rem 2rem;color:var(--text2);font-size:13px}
 
 .tbl-wrap{overflow-x:auto;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-sm)}
-.tbl-wrap.rt-scroll{max-height:calc(100vh - 150px);overflow:auto}  /* barra horizontal sempre visivel, cabecalho fixo */
+.float-hscroll{position:fixed;bottom:0;height:14px;overflow-x:auto;overflow-y:hidden;z-index:250;background:var(--bg3);border-top:1px solid var(--border-strong);box-shadow:0 -2px 6px rgba(16,24,40,.06);display:none}
+.float-hscroll.show{display:block}
+.float-hscroll-inner{height:1px}
 .dtbl{width:100%;border-collapse:collapse;font-size:12px}
 .dtbl thead th{text-align:left;padding:8px 10px;color:var(--text2);border-bottom:1px solid var(--border);font-weight:500;white-space:nowrap;background:var(--bg3);position:sticky;top:0}
 .dtbl tbody tr{border-bottom:1px solid var(--border);cursor:pointer}
@@ -1900,7 +1902,7 @@ function renderTabelaRastreab(){
   const cel = (c, campo, ph) => ed
     ? `<td><input value="${esc(c[campo] || '')}" placeholder="${ph || ''}" ${campo === 'produto' && c.observacao ? `title="${esc(c.observacao)}"` : ''} onchange="salvarCampoCert(${c.id}, '${campo}', this.value)"></td>`
     : `<td>${esc(c[campo] || '—')}</td>`;
-  wrap.innerHTML = `<div class="tbl-wrap rt-scroll"><table class="dtbl rt-tbl">
+  wrap.innerHTML = `<div class="tbl-wrap" id="rtWrap"><table class="dtbl rt-tbl">
     <thead><tr><th>Pedido</th><th>O.C.</th><th>NF</th><th>Fornecedor</th><th>Nº certificado</th><th>Usina</th><th>Material</th><th>Bitola</th><th>Norma</th><th>Corrida</th><th>Data cert.</th><th>Desenhos</th><th title="Item do Databook onde o certificado entra (o leitor sugere; você confere)">Item do Databook</th><th>Leitura</th><th></th></tr></thead>
     <tbody>${lista.map(c => {
       const [cls, lbl] = CERT_LEIT[c.leitura_status] || CERT_LEIT.pendente;
@@ -1929,6 +1931,50 @@ function renderTabelaRastreab(){
         <button class="btn btn-sm so-editor" title="Apagar este certificado" onclick="apagarCert(${c.id})">✕</button>
       </td></tr>`;
     }).join('')}</tbody></table></div>`;
+  conectarBarraFlutuanteCert();
+}
+
+// Barra de rolagem horizontal flutuante da tabela de certificados: fica fixa embaixo da tela (mesmo mecanismo do Almoxarifado)
+let floatScrollEl = null, floatScrollInner = null, floatScrollSyncing = false;
+function garantirBarraFlutuanteCert(){
+  if (floatScrollEl) return;
+  floatScrollEl = document.createElement('div');
+  floatScrollEl.className = 'float-hscroll';
+  floatScrollInner = document.createElement('div');
+  floatScrollInner.className = 'float-hscroll-inner';
+  floatScrollEl.appendChild(floatScrollInner);
+  document.body.appendChild(floatScrollEl);
+  floatScrollEl.addEventListener('scroll', () => {
+    if (floatScrollSyncing) return;
+    const w = document.getElementById('rtWrap'); if (!w) return;
+    floatScrollSyncing = true; w.scrollLeft = floatScrollEl.scrollLeft; floatScrollSyncing = false;
+  });
+  window.addEventListener('resize', posicionarBarraFlutuanteCert);
+  setInterval(posicionarBarraFlutuanteCert, 500);  // some ao trocar de aba
+  document.addEventListener('scroll', posicionarBarraFlutuanteCert, { passive: true, capture: true });  // a rolagem é do .content, não da janela
+}
+function posicionarBarraFlutuanteCert(){
+  if (!floatScrollEl) return;
+  const w = document.getElementById('rtWrap');
+  if (!w){ floatScrollEl.classList.remove('show'); return; }
+  const rect = w.getBoundingClientRect();
+  const precisa = w.scrollWidth > w.clientWidth + 2;
+  const visivel = rect.top < window.innerHeight && rect.bottom > 0;
+  if (!precisa || !visivel){ floatScrollEl.classList.remove('show'); return; }
+  floatScrollEl.style.left = rect.left + 'px';
+  floatScrollEl.style.width = rect.width + 'px';
+  floatScrollInner.style.width = w.scrollWidth + 'px';
+  if (!floatScrollSyncing){ floatScrollSyncing = true; floatScrollEl.scrollLeft = w.scrollLeft; floatScrollSyncing = false; }
+  floatScrollEl.classList.add('show');
+}
+function conectarBarraFlutuanteCert(){
+  const w = document.getElementById('rtWrap'); if (!w) return;
+  garantirBarraFlutuanteCert();
+  w.addEventListener('scroll', () => {
+    if (floatScrollSyncing || !floatScrollEl) return;
+    floatScrollSyncing = true; floatScrollEl.scrollLeft = w.scrollLeft; floatScrollSyncing = false;
+  });
+  posicionarBarraFlutuanteCert();
 }
 
 async function salvarCampoCert(id, campo, valor){
