@@ -1601,6 +1601,7 @@ async function processarCaixaCert(){
   const novos = resumoRecebidos().novos;
   CERT_LENDO = true; clearMsg();
   const res = [];
+  let ult = { anexados: [], pendentes: [], erros: [] };
   try {
     for (let i = 0; i < novos.length; i++){
       iniciarProgressoCert(i + 1, novos.length, novos[i].nome);
@@ -1614,6 +1615,7 @@ async function processarCaixaCert(){
     }
     // o que já tem pedido + item e ainda está na caixa de entrada: recorta para a pasta do pedido
     await carregarCerts();
+    ult = await anexarUltrassons();   // relatório de ultrassom lido agora (ou avulso de antes) entra no PDF do certificado da mesma corrida
     const prontos = CERTS.filter(c => c.arquivo && c.item_databook && pedidosDoCert(c).length && !certArquivado(c));
     for (const c of prontos){ try { res.push(await arquivarCert(c)); } catch (e){ res.push(`${c.numero}: erro ${e.message}`); } }
   } catch (e){ res.push('Erro: ' + e.message); }
@@ -1622,6 +1624,7 @@ async function processarCaixaCert(){
   // resumo por grupo (em vez de uma linha só com tudo)
   const grupo = { erro: [], naoLido: [], semNF: [], conferir: [], ok: [], movido: [] };
   res.forEach(r => {
+    if (/relatório de ultrassom lido/.test(r)) return;   // relatório de ultrassom: o resumo próprio dele vem abaixo
     if (/: erro |^Erro/.test(r)) grupo.erro.push(r);
     else if (/CERTIFICADOS NÃO LIDOS/.test(r)) grupo.naoLido.push(r);
     else if (/não lançou/.test(r)) grupo.semNF.push(r);
@@ -1637,8 +1640,11 @@ async function processarCaixaCert(){
   if (grupo.semNF.length) linhas.push(`🟠 ${grupo.semNF.length} lido(s), mas o almoxarife ainda não lançou o nº em nenhuma NF (foram para CERTIFICADOS SEM PEDIDO): ${grupo.semNF.map(nome).join(', ')}.`);
   if (grupo.naoLido.length) linhas.push(`⚠ ${grupo.naoLido.length} não puderam ser lidos. Por favor, verifique a pasta CERTIFICADOS NÃO LIDOS e escaneie novamente: ${grupo.naoLido.map(nome).join(', ')}.`);
   if (grupo.erro.length) linhas.push(`❌ ${grupo.erro.length} com erro: ${grupo.erro.join(' · ')}`);
+  linhas.push(...resumoUltrassons(ult));
+  const nSemUltra = CERTS.filter(faltaUltrassom).length;
+  if (nSemUltra) linhas.push(`⚠ ${nSemUltra} chapa(s) a partir de 19 mm sem relatório de ultrassom (filtro "Chapa sem ultrassom").`);
   const box = document.getElementById('msgBox'); if (box) box.style.whiteSpace = 'pre-line';
-  showMsg(linhas.length ? linhas.join('\n') : 'Nada para processar na caixa de entrada.', !grupo.erro.length && !grupo.naoLido.length);
+  showMsg(linhas.length ? linhas.join('\n') : 'Nada para processar na caixa de entrada.', !grupo.erro.length && !grupo.naoLido.length && !ult.erros.length);
 }
 
 // Databooks abertos (com a pasta e os itens): nem todo pedido tem um
@@ -1849,6 +1855,7 @@ function certsFiltrados(){
     if (CERT_FILTRO.pedido && (c.pedido || '') !== CERT_FILTRO.pedido) return false;
     if (CERT_FILTRO.status === 'lido_com'){ if (!(c.leitura_status === 'lido' && pedidosDoCert(c).length)) return false; }
     else if (CERT_FILTRO.status === 'lido_sem'){ if (!(c.leitura_status === 'lido' && !pedidosDoCert(c).length)) return false; }
+    else if (CERT_FILTRO.status === 'sem_ultra'){ if (!faltaUltrassom(c)) return false; }
     else if (CERT_FILTRO.status && c.leitura_status !== CERT_FILTRO.status) return false;
     if (CERT_FILTRO.desenho.trim()){
       // 'contém': ignora maiúsculas, espaços, traços e pontos (07387 acha T-07387-1); vírgula separa vários números (qualquer um serve)
@@ -1869,20 +1876,22 @@ function renderRastreab(){
   CERTS.forEach(c => n[c.leitura_status]++);
   const lidos = CERTS.filter(c => c.leitura_status === 'lido');
   const nCom = lidos.filter(c => pedidosDoCert(c).length).length, nSem = lidos.length - nCom;
+  const nSemUltra = CERTS.filter(faltaUltrassom).length;
   document.getElementById('content').innerHTML = `
     ${CERT_SERVICO_ON
       ? `<div class="db-servico on">🟢 Leitor de certificados conectado neste PC — pode ler os PDFs.</div>`
       : `<div class="db-servico off">⚪ O leitor de certificados não está aberto neste PC. Para ler PDFs, use o PC da Qualidade e abra <b>&nbsp;Iniciar-Certificados&nbsp;</b>. <button class="btn btn-sm" style="margin-left:auto" onclick="irRastreab()">Tentar de novo</button></div>`}
     <div id="rtCaixa"></div>
     <div id="rtProgresso"></div>
-    <div class="db-resumo"><span>${CERTS.length} certificado(s)</span><span class="ok" style="cursor:pointer" title="Filtrar: lidos com pedido" onclick="CERT_FILTRO.status='lido_com';renderRastreab()">✓ ${nCom} lido(s) com pedido</span><span class="ok" style="cursor:pointer;opacity:.8" title="Filtrar: lidos que ainda estão sem pedido (o almoxarife não lançou o nº numa NF)" onclick="CERT_FILTRO.status='lido_sem';renderRastreab()">✓ ${nSem} lido(s) sem pedido</span><span class="pend">● ${n.pendente} não lido(s)</span><span class="err">${n.conferir} para conferir</span></div>
+    <div class="db-resumo"><span>${CERTS.length} certificado(s)</span><span class="ok" style="cursor:pointer" title="Filtrar: lidos com pedido" onclick="CERT_FILTRO.status='lido_com';renderRastreab()">✓ ${nCom} lido(s) com pedido</span><span class="ok" style="cursor:pointer;opacity:.8" title="Filtrar: lidos que ainda estão sem pedido (o almoxarife não lançou o nº numa NF)" onclick="CERT_FILTRO.status='lido_sem';renderRastreab()">✓ ${nSem} lido(s) sem pedido</span><span class="pend">● ${n.pendente} não lido(s)</span><span class="err">${n.conferir} para conferir</span>${nSemUltra ? `<span class="err" style="cursor:pointer" title="Chapa a partir de 19 mm (3/4&quot;) precisa do relatório de ultrassom no PDF do certificado. Clique para filtrar." onclick="CERT_FILTRO.status='sem_ultra';renderRastreab()">⚠ ${nSemUltra} chapa(s) sem ultrassom</span>` : ''}</div>
     <div class="search-row">
       <input class="main" id="rtBusca" placeholder="🔍 Buscar por nº do certificado, NF, O.C., fornecedor, material, corrida ou desenho..." value="${esc(CERT_FILTRO.q)}" oninput="CERT_FILTRO.q=this.value;renderTabelaRastreab()">
       <input id="rtFiltroDesenho" placeholder="Desenho contém…" title="Mostra só os certificados cujo desenho contém o texto. Vírgula separa vários (ex.: 73812, 73813)" value="${esc(CERT_FILTRO.desenho)}" oninput="CERT_FILTRO.desenho=this.value;renderTabelaRastreab()" style="width:160px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg2);color:inherit;font-size:13px">
       <select onchange="CERT_FILTRO.pedido=this.value;renderTabelaRastreab()"><option value="">Todos os pedidos</option>${pedidos.map(p => `<option ${p === CERT_FILTRO.pedido ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
-      <select onchange="CERT_FILTRO.status=this.value;renderTabelaRastreab()"><option value="">Qualquer leitura</option><option value="pendente" ${CERT_FILTRO.status === 'pendente' ? 'selected' : ''}>Não lidos</option><option value="lido" ${CERT_FILTRO.status === 'lido' ? 'selected' : ''}>Lidos (todos)</option><option value="lido_com" ${CERT_FILTRO.status === 'lido_com' ? 'selected' : ''}>Lidos com pedido</option><option value="lido_sem" ${CERT_FILTRO.status === 'lido_sem' ? 'selected' : ''}>Lidos sem pedido</option><option value="conferir" ${CERT_FILTRO.status === 'conferir' ? 'selected' : ''}>Para conferir</option></select>
+      <select onchange="CERT_FILTRO.status=this.value;renderTabelaRastreab()"><option value="">Qualquer leitura</option><option value="pendente" ${CERT_FILTRO.status === 'pendente' ? 'selected' : ''}>Não lidos</option><option value="lido" ${CERT_FILTRO.status === 'lido' ? 'selected' : ''}>Lidos (todos)</option><option value="lido_com" ${CERT_FILTRO.status === 'lido_com' ? 'selected' : ''}>Lidos com pedido</option><option value="lido_sem" ${CERT_FILTRO.status === 'lido_sem' ? 'selected' : ''}>Lidos sem pedido</option><option value="conferir" ${CERT_FILTRO.status === 'conferir' ? 'selected' : ''}>Para conferir</option><option value="sem_ultra" ${CERT_FILTRO.status === 'sem_ultra' ? 'selected' : ''}>Chapa sem ultrassom</option></select>
       <button class="btn btn-primary so-editor" onclick="escolherPdfCert(null)" ${CERT_SERVICO_ON ? '' : 'disabled'} title="Escolha um ou vários PDFs: o sistema lê e liga ao nº que o almoxarifado digitou">📄 Ler certificados (PDF)</button>
       <button class="btn so-editor" onclick="organizarPastasCert()" ${CERT_SERVICO_ON ? '' : 'disabled'} title="Cria as pastas de cada pedido em CERTIFICADOS DE TODOS OS PEDIDOS (CAP I a VII) e põe cada PDF lido na pasta do item">🗂 Organizar pastas</button>
+      <button class="btn so-editor" onclick="anexarUltrassonsManual()" ${CERT_SERVICO_ON ? '' : 'disabled'} title="Acha pela corrida o certificado de cada relatório de ultrassom avulso e junta no mesmo PDF (primeiro o certificado, depois o relatório)">🔗 Anexar ultrassom</button>
       <button class="btn so-editor" onclick="enviarTodosDatabook()" ${CERT_SERVICO_ON ? '' : 'disabled'} title="Copia para a pasta do Databook todos os certificados lidos, com item escolhido, dos pedidos que têm Databook aberto">📘 Enviar ao Databook</button>
       <button class="btn" onclick="exportarCertsCsv()">⬇ Exportar CSV</button>
       <input type="file" id="rtArquivo" accept="application/pdf,.pdf" multiple style="display:none" onchange="lerPdfsCert(this)">
@@ -1923,7 +1932,9 @@ function renderTabelaRastreab(){
             ? `<span class="rt-st st-pend" title="PDF em ${esc(c.arquivo)} — espera o almoxarife lançar este nº numa NF">📁 sem pedido</span>`
             : `<span class="rt-st st-pend" title="PDF ainda em ${esc(c.arquivo)} — falta o item do Databook">📁 aguardando</span>`) : ''}
         ${c.enviado_databook_em ? `<span class="rt-st st-ok" title="PDF copiado para a pasta do Databook em ${new Date(c.enviado_databook_em).toLocaleString('pt-BR')}">no Databook</span>` : ''}</td>
-      <td><span class="rt-st ${cls}">${lbl}</span></td>
+      <td><span class="rt-st ${cls}">${lbl}</span>${exigeUltrassom(c) ? (ultrassomAnexado(c)
+        ? ` <span class="rt-st st-ok" title="${esc(c.observacao)}">🔊 ultrassom anexado</span>`
+        : ` <span class="rt-st st-err" title="Chapa a partir de 19 mm (3/4&quot;): falta o relatório de ultrassom. Se chegou com a chapa, suba o PDF; se não, a R&C faz aqui.">⚠ falta ultrassom</span>`) : ''}</td>
       <td style="white-space:nowrap">
         ${c.arquivo ? `<button class="btn btn-sm" title="Abrir o PDF deste certificado" onclick="abrirPdfCert(${c.id})" ${CERT_SERVICO_ON ? '' : 'disabled'}>📄</button>` : ''}
         ${c.arquivo && c.item_databook && !c.enviado_databook_em ? `<button class="btn btn-sm so-editor" title="Copiar o PDF para a pasta do item no Databook do pedido" onclick="enviarUmCertDatabook(${c.id})" ${CERT_SERVICO_ON ? '' : 'disabled'}>📘 Enviar</button>` : ''}
@@ -2060,9 +2071,12 @@ async function lerPdfsCert(inp){
       finally { await pararProgressoCert(); }
     }
   } catch (e){ res.push('Erro: ' + e.message); }
+  let ult = { anexados: [], pendentes: [], erros: [] };
+  try { await carregarCerts(); ult = await anexarUltrassons(); } catch (e){ ult.erros.push(e.message); }
   CERT_LENDO = false;
   await carregarCerts(); await carregarRecebidos(); renderRastreab();
-  showMsg(res.join(' · '), !res.some(r => /^Erro|não consegui/i.test(r)));
+  showMsg([res.join(' · '), ...resumoUltrassons(ult)].filter(Boolean).join('\n'), !res.some(r => /^Erro|não consegui/i.test(r)) && !ult.erros.length);
+  const boxL = document.getElementById('msgBox'); if (boxL) boxL.style.whiteSpace = 'pre-line';
 }
 
 async function lerUmPdfCert(file, alvoId){
@@ -2193,6 +2207,7 @@ async function processarLeituraCert(j, nomeArq, alvoId){
   const novoId = await gravarCert({ numero: c.certificado, ...dados }, null);
   // ninguém lançou este nº numa NF ainda: sai da caixa de entrada e espera em CERTIFICADOS SEM PEDIDO
   const mov = lido.arquivo ? await moverSemPedidoCert({ id: novoId, numero: c.certificado, arquivo: lido.arquivo }) : '';
+  if (c.usina === 'R&C ULTRASSOM') return `${c.certificado}: relatório de ultrassom lido (corrida ${c.corridas || '?'}); será anexado ao PDF do certificado da mesma corrida`;
   return `${c.certificado}: lido, mas o almoxarife ainda não lançou este nº em nenhuma NF (linha amarela)` + (mov.includes('→') ? ` · PDF em ${CERT_PASTA_SEM_PEDIDO}` : ` · ${mov}`);
 }
 
@@ -2206,6 +2221,105 @@ async function moverNaoLidoCert(nomeArq, arquivo){
     if (!r.ok) throw new Error(j.detail || r.status);
     return `${nomeArq}: ${aviso} → foi para a pasta CERTIFICADOS NÃO LIDOS`;
   } catch (e){ return `${nomeArq}: ${aviso} (o PDF continua na caixa de entrada: ${e.message})`; }
+}
+
+// ---- Relatório de ultrassom (ex.: R&C): chapa a partir de 19 mm (3/4") leva o relatório DENTRO do PDF do certificado ----
+// O relatório traz a corrida (e o nº do certificado) da chapa; o sistema acha o certificado pela corrida e junta os dois
+// no mesmo PDF: primeiro o certificado, depois o relatório.
+const ehUltrassomCert = c => c.usina === 'R&C ULTRASSOM' || /relat[oó]rio de inspe[cç][aã]o por ultrassom/i.test(c.produto || '');
+const chaveCorrida = s => String(s || '').toLowerCase().replace(/[^0-9a-z]/g, '').replace(/^0+/, '');
+const corridasDe = s => String(s || '').split(/[,;|\/\s]+/).map(chaveCorrida).filter(k => k.length >= 5);
+const ultrassomAnexado = c => /relat[oó]rio de ultrassom [^.|·]*anexado/i.test(c.observacao || '');
+function espessuraMm(bitola){
+  const t = String(bitola || '').trim();
+  let m = t.match(/^(\d+)\s*\/\s*(\d+)\s*(?:"|pol|in)/i);          // 3/4"
+  if (m) return 25.4 * m[1] / m[2];
+  m = t.match(/^(\d+(?:[.,]\d+)?)\s*("|pol|in)?/i);                // 19,05 mm  ou  0.75"
+  if (!m) return null;
+  const v = parseFloat(m[1].replace(',', '.'));
+  return m[2] ? v * 25.4 : v;
+}
+// chapa a partir de 19 mm: o relatório de ultrassom é obrigatório (Chapa Grossa já significa ≥ 19 mm)
+const exigeUltrassom = c => !ehUltrassomCert(c) && (/chapa\s+grossa/i.test(c.produto || '') || (/chapa/i.test(c.produto || '') && (espessuraMm(c.bitola) || 0) >= 19));
+const faltaUltrassom = c => exigeUltrassom(c) && !ultrassomAnexado(c);
+
+function acharCertDoUltrassom(r){
+  const cor = corridasDe(r.corrida);
+  const ref = chaveCorrida((String(r.observacao || '').match(/certificado\s+(\d{6,12})/i) || [])[1]);
+  const cands = CERTS.filter(x => x.id !== r.id && x.arquivo && !ehUltrassomCert(x));
+  let achados = cor.length ? cands.filter(x => corridasDe(x.corrida).some(k => cor.includes(k))) : [];
+  if (ref){
+    const pelaRef = cands.filter(x => chaveCorrida(x.numero) === ref);
+    if (pelaRef.length && (!achados.length || achados.length > 1)) achados = pelaRef;
+  }
+  const numeros = [...new Set(achados.map(x => chaveCert(x.numero)))];
+  return { achados, ambiguo: numeros.length > 1 };
+}
+
+// relatório lido antes desta regra (sem corrida guardada): lê o PDF de novo, onde ele estiver, para achar a corrida
+async function relerUltrassomCert(r){
+  const resp = await fetch(CERT_SERVICO + '/ler-arquivo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ arquivo: r.arquivo }) });
+  const j = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(j.detail || ('Leitor respondeu ' + resp.status));
+  const c = j.campos || {};
+  const dados = c.corridas
+    ? { corrida: c.corridas, observacao: c.observacao || r.observacao || null, leitura_status: 'lido', lido_em: new Date().toISOString() }
+    : { observacao: 'Relatório de ultrassom: corrida não encontrada no PDF — confira', leitura_status: 'conferir' };
+  await gravarCert(dados, r.id);
+  Object.assign(r, dados);
+}
+
+// junta os relatórios de ultrassom avulsos ao PDF do certificado da mesma corrida. -> { anexados, pendentes, erros } (textos curtos)
+async function anexarUltrassons(){
+  const out = { anexados: [], pendentes: [], erros: [] };
+  const rels = CERTS.filter(x => ehUltrassomCert(x) && x.arquivo);
+  for (const r of rels){
+    try {
+      if (!corridasDe(r.corrida).length && !/certificado\s+\d{6,12}/i.test(r.observacao || '') && !/corrida n[ãa]o encontrada/i.test(r.observacao || '')){
+        iniciarProgressoCert(1, 1, r.numero);
+        try { await relerUltrassomCert(r); } finally { await pararProgressoCert(); }
+      }
+      const { achados, ambiguo } = acharCertDoUltrassom(r);
+      if (!achados.length){ out.pendentes.push(`${r.numero} (corrida ${r.corrida || '?'})`); continue; }
+      if (ambiguo){ out.pendentes.push(`${r.numero} (a corrida ${r.corrida} aparece em mais de um certificado)`); continue; }
+      const c = achados.find(certArquivado) || achados[0];
+      if (ultrassomAnexado(c) && String(c.observacao).includes(String(r.numero))){ out.pendentes.push(`${r.numero} (já estava anexado ao certificado ${c.numero}; apague o PDF avulso)`); continue; }
+      const resp = await fetch(CERT_SERVICO + '/anexar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ arquivo: c.arquivo, extra: r.arquivo }) });
+      const j = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(j.detail || resp.status);
+      const tag = `Relatório de ultrassom ${r.numero} anexado ao PDF (${new Date().toLocaleDateString('pt-BR')})`;
+      // mesmo certificado em vários pedidos: todas as linhas dele passam a constar com o relatório
+      for (const x of CERTS.filter(y => chaveCert(y.numero) === chaveCert(c.numero))){
+        const obs = [x.observacao, tag].filter(Boolean).join(' · ');
+        await gravarCert({ observacao: obs, enviado_databook_em: null }, x.id);   // o PDF mudou: o Databook recebe de novo
+        x.observacao = obs; x.enviado_databook_em = null;
+      }
+      await sb.from('certificados_mp').delete().eq('id', r.id);      // o relatório agora faz parte do PDF do certificado
+      CERTS.splice(CERTS.indexOf(r), 1);
+      out.anexados.push(`${r.numero} → certificado ${c.numero}`);
+    } catch (e){ out.erros.push(`ultrassom ${r.numero}: ${e.message}`); }
+  }
+  return out;
+}
+
+function resumoUltrassons(u){
+  const l = [];
+  if (u.anexados.length) l.push(`🔗 ${u.anexados.length} relatório(s) de ultrassom anexado(s) ao PDF do certificado (pela corrida): ${u.anexados.join(', ')}.`);
+  if (u.pendentes.length) l.push(`🟠 ${u.pendentes.length} relatório(s) de ultrassom ainda sem certificado correspondente: ${u.pendentes.join(', ')}.`);
+  if (u.erros.length) l.push(`❌ ${u.erros.join(' · ')}`);
+  return l;
+}
+
+async function anexarUltrassonsManual(){
+  if (CERT_LENDO) return;
+  CERT_LENDO = true; clearMsg();
+  let u = { anexados: [], pendentes: [], erros: [] };
+  try { await carregarCerts(); u = await anexarUltrassons(); } catch (e){ u.erros.push(e.message); }
+  CERT_LENDO = false;
+  await carregarCerts(); renderRastreab();
+  const l = resumoUltrassons(u);
+  const box = document.getElementById('msgBox'); if (box) box.style.whiteSpace = 'pre-line';
+  showMsg(l.length ? l.join('\n') : 'Nenhum relatório de ultrassom avulso para anexar.', !u.erros.length);
 }
 
 // grava (update se tem id, insert se não); tolera o sql/088 ainda não rodado
@@ -2231,8 +2345,8 @@ async function abrirPdfCert(id){
 }
 
 function exportarCertsCsv(){
-  const cab = ['Pedido', 'O.C.', 'NF', 'Fornecedor', 'Nº certificado', 'Usina', 'Material', 'Bitola', 'Norma', 'Corrida', 'Data cert.', 'Desenhos', 'Leitura', 'Lido em'];
-  const lin = certsFiltrados().map(c => [c.pedido, c.oc, c.nf, c.fornecedor, c.numero, c.usina, c.produto, c.bitola, c.norma, c.corrida, c.data_cert, desenhosCert(c), (CERT_LEIT[c.leitura_status] || [])[1], c.lido_em ? new Date(c.lido_em).toLocaleDateString('pt-BR') : '']);
+  const cab = ['Pedido', 'O.C.', 'NF', 'Fornecedor', 'Nº certificado', 'Usina', 'Material', 'Bitola', 'Norma', 'Corrida', 'Data cert.', 'Desenhos', 'Leitura', 'Ultrassom (chapa ≥ 19 mm)', 'Lido em'];
+  const lin = certsFiltrados().map(c => [c.pedido, c.oc, c.nf, c.fornecedor, c.numero, c.usina, c.produto, c.bitola, c.norma, c.corrida, c.data_cert, desenhosCert(c), (CERT_LEIT[c.leitura_status] || [])[1], exigeUltrassom(c) ? (ultrassomAnexado(c) ? 'anexado' : 'FALTA') : '', c.lido_em ? new Date(c.lido_em).toLocaleDateString('pt-BR') : '']);
   const csv = [cab, ...lin].map(r => r.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(';')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
