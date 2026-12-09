@@ -1690,7 +1690,9 @@ async function arquivarCert(c){
   if (!pedidosDoCert(c).length) return await moverSemPedidoCert(c);
   if (!c.item_databook) return `${c.numero}: escolha o item do Databook`;
   const r = await fetch(CERT_SERVICO + '/arquivar', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ arquivo: c.arquivo, pedidos: c.pedido, codigo: c.item_databook, descricao: CERT_ITENS_DESC[c.item_databook] || '', nome: c.numero }) });
+    // já está na pasta do pedido e o item mudou: recorta (sai da pasta do item antigo), a menos que outra linha use o mesmo PDF
+    body: JSON.stringify({ arquivo: c.arquivo, pedidos: c.pedido, codigo: c.item_databook, descricao: CERT_ITENS_DESC[c.item_databook] || '', nome: c.numero,
+      mover: certArquivado(c) && !CERTS.some(x => x.id !== c.id && x.arquivo === c.arquivo) }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) return `${c.numero}: ${j.detail || r.status}`;
   await sb.from('certificados_mp').update({ arquivo: j.arquivo }).eq('id', c.id);
