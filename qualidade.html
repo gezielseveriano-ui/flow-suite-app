@@ -2014,6 +2014,8 @@ let CERT_ALVO = null; // linha escolhida pelo botão "Ler" (ou null = deixa o si
 function escolherPdfCert(id){ CERT_ALVO = id; const f = document.getElementById('rtArquivo'); f.value = ''; f.multiple = id == null; f.click(); }
 
 const chaveCert = n => String(n || '').toLowerCase().replace(/[^0-9a-z]/g, '');
+// igual à chaveCert, mas sem zeros à esquerda: 000093455000300840 = 93455000300840 (o certificado traz os zeros, o almoxarife não digita)
+const chaveCertZ = n => chaveCert(n).replace(/^0+/, '');
 function dataCertISO(s){
   const m = String(s || '').match(/(\d{2})[./](\d{2})[./](\d{4})/);
   return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
@@ -2135,18 +2137,18 @@ async function processarLeituraCert(j, nomeArq, alvoId){
   let aviso = '';
   // o nº lançado pelo almoxarife pode ser o do certificado OU outro nº do documento (ex.: Haitai: subcontrato
   // HT-HQ-PO323; TE: "Order Item"): o leitor devolve esses nºs em "referencias"
-  const chaves = [c.certificado, ...(c.referencias || [])].filter(Boolean).map(chaveCert);
+  const chaves = [c.certificado, ...(c.referencias || [])].filter(Boolean).map(chaveCertZ);
   if (!alvo && chaves.length){
-    const k = chaveCert(c.certificado);
+    const k = chaveCertZ(c.certificado);
     // mesmo nº ou uma referência do documento; prefere a linha que já está ligada a uma NF/pedido (e não uma solta)
-    const cands = CERTS.filter(x => chaves.includes(chaveCert(x.numero)));
-    alvo = cands.find(x => x.protocolo_item_id) || cands.find(x => x.pedido) || cands.find(x => chaveCert(x.numero) === k) || cands[0];
+    const cands = CERTS.filter(x => chaves.includes(chaveCertZ(x.numero)));
+    alvo = cands.find(x => x.protocolo_item_id) || cands.find(x => x.pedido) || cands.find(x => chaveCertZ(x.numero) === k) || cands[0];
     if (!alvo && /^\d{10}/.test(k)){               // Gerdau: 8136904163-10 x 8136904163/000010
-      const cand = CERTS.filter(x => chaveCert(x.numero).startsWith(k.slice(0, 10)));
+      const cand = CERTS.filter(x => chaveCertZ(x.numero).startsWith(k.slice(0, 10)));
       if (cand.length === 1){ alvo = cand[0]; aviso = 'conferir'; }
     }
   }
-  if (alvo && alvoId != null && chaves.length && !chaves.includes(chaveCert(alvo.numero))) aviso = 'conferir';
+  if (alvo && alvoId != null && chaves.length && !chaves.includes(chaveCertZ(alvo.numero))) aviso = 'conferir';
   // ninguém lançou este nº, mas o certificado traz O.C. + NF: liga na linha do protocolo e lança o nº automaticamente
   let ligadoAuto = null;
   // linha solta (lida antes, sem NF/pedido) + O.C./NF do certificado batem com uma linha do protocolo: religa a solta nela
