@@ -1852,8 +1852,12 @@ async function checarServicoCert(){
 function certsFiltrados(){
   const q = CERT_FILTRO.q.trim().toLowerCase();
   return CERTS.filter(c => {
+    // relatório de ultrassom não é linha da tabela: ele aparece na coluna "Ultrassom" do certificado (só os avulsos, sem certificado, têm filtro próprio)
+    if (CERT_FILTRO.status === 'ultra_avulso'){ if (!ehUltrassomCert(c)) return false; }
+    else if (ehUltrassomCert(c)) return false;
     if (CERT_FILTRO.pedido && (c.pedido || '') !== CERT_FILTRO.pedido) return false;
-    if (CERT_FILTRO.status === 'lido_com'){ if (!(c.leitura_status === 'lido' && pedidosDoCert(c).length)) return false; }
+    if (CERT_FILTRO.status === 'ultra_avulso'){}
+    else if (CERT_FILTRO.status === 'lido_com'){ if (!(c.leitura_status === 'lido' && pedidosDoCert(c).length)) return false; }
     else if (CERT_FILTRO.status === 'lido_sem'){ if (!(c.leitura_status === 'lido' && !pedidosDoCert(c).length)) return false; }
     else if (CERT_FILTRO.status === 'sem_ultra'){ if (!faltaUltrassom(c)) return false; }
     else if (CERT_FILTRO.status && c.leitura_status !== CERT_FILTRO.status) return false;
@@ -1871,24 +1875,26 @@ function certsFiltrados(){
 }
 
 function renderRastreab(){
-  const pedidos = [...new Set(CERTS.map(c => c.pedido).filter(Boolean))].sort();
+  const certsMp = CERTS.filter(c => !ehUltrassomCert(c));            // relatório de ultrassom não conta como certificado
+  const nUltraAvulso = CERTS.length - certsMp.length;
+  const pedidos = [...new Set(certsMp.map(c => c.pedido).filter(Boolean))].sort();
   const n = { pendente: 0, lido: 0, conferir: 0 };
-  CERTS.forEach(c => n[c.leitura_status]++);
-  const lidos = CERTS.filter(c => c.leitura_status === 'lido');
+  certsMp.forEach(c => n[c.leitura_status]++);
+  const lidos = certsMp.filter(c => c.leitura_status === 'lido');
   const nCom = lidos.filter(c => pedidosDoCert(c).length).length, nSem = lidos.length - nCom;
-  const nSemUltra = CERTS.filter(faltaUltrassom).length;
+  const nSemUltra = certsMp.filter(faltaUltrassom).length;
   document.getElementById('content').innerHTML = `
     ${CERT_SERVICO_ON
       ? `<div class="db-servico on">🟢 Leitor de certificados conectado neste PC — pode ler os PDFs.</div>`
       : `<div class="db-servico off">⚪ O leitor de certificados não está aberto neste PC. Para ler PDFs, use o PC da Qualidade e abra <b>&nbsp;Iniciar-Certificados&nbsp;</b>. <button class="btn btn-sm" style="margin-left:auto" onclick="irRastreab()">Tentar de novo</button></div>`}
     <div id="rtCaixa"></div>
     <div id="rtProgresso"></div>
-    <div class="db-resumo"><span>${CERTS.length} certificado(s)</span><span class="ok" style="cursor:pointer" title="Filtrar: lidos com pedido" onclick="CERT_FILTRO.status='lido_com';renderRastreab()">✓ ${nCom} lido(s) com pedido</span><span class="ok" style="cursor:pointer;opacity:.8" title="Filtrar: lidos que ainda estão sem pedido (o almoxarife não lançou o nº numa NF)" onclick="CERT_FILTRO.status='lido_sem';renderRastreab()">✓ ${nSem} lido(s) sem pedido</span><span class="pend">● ${n.pendente} não lido(s)</span><span class="err">${n.conferir} para conferir</span>${nSemUltra ? `<span class="err" style="cursor:pointer" title="Chapa a partir de 19 mm (3/4&quot;) precisa do relatório de ultrassom no PDF do certificado. Clique para filtrar." onclick="CERT_FILTRO.status='sem_ultra';renderRastreab()">⚠ ${nSemUltra} chapa(s) sem ultrassom</span>` : ''}</div>
+    <div class="db-resumo"><span>${certsMp.length} certificado(s)</span><span class="ok" style="cursor:pointer" title="Filtrar: lidos com pedido" onclick="CERT_FILTRO.status='lido_com';renderRastreab()">✓ ${nCom} lido(s) com pedido</span><span class="ok" style="cursor:pointer;opacity:.8" title="Filtrar: lidos que ainda estão sem pedido (o almoxarife não lançou o nº numa NF)" onclick="CERT_FILTRO.status='lido_sem';renderRastreab()">✓ ${nSem} lido(s) sem pedido</span><span class="pend">● ${n.pendente} não lido(s)</span><span class="err">${n.conferir} para conferir</span>${nSemUltra ? `<span class="err" style="cursor:pointer" title="Chapa a partir de 19 mm (3/4&quot;) precisa do relatório de ultrassom no PDF do certificado. Clique para filtrar." onclick="CERT_FILTRO.status='sem_ultra';renderRastreab()">⚠ ${nSemUltra} chapa(s) sem ultrassom</span>` : ''}${nUltraAvulso ? `<span style="cursor:pointer" title="Relatórios de ultrassom já lidos que ainda não acharam o certificado da mesma corrida. Clique para ver." onclick="CERT_FILTRO.status='ultra_avulso';renderRastreab()">🔊 ${nUltraAvulso} relatório(s) de ultrassom aguardando certificado</span>` : ''}</div>
     <div class="search-row">
       <input class="main" id="rtBusca" placeholder="🔍 Buscar por nº do certificado, NF, O.C., fornecedor, material, corrida ou desenho..." value="${esc(CERT_FILTRO.q)}" oninput="CERT_FILTRO.q=this.value;renderTabelaRastreab()">
       <input id="rtFiltroDesenho" placeholder="Desenho contém…" title="Mostra só os certificados cujo desenho contém o texto. Vírgula separa vários (ex.: 73812, 73813)" value="${esc(CERT_FILTRO.desenho)}" oninput="CERT_FILTRO.desenho=this.value;renderTabelaRastreab()" style="width:160px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg2);color:inherit;font-size:13px">
       <select onchange="CERT_FILTRO.pedido=this.value;renderTabelaRastreab()"><option value="">Todos os pedidos</option>${pedidos.map(p => `<option ${p === CERT_FILTRO.pedido ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
-      <select onchange="CERT_FILTRO.status=this.value;renderTabelaRastreab()"><option value="">Qualquer leitura</option><option value="pendente" ${CERT_FILTRO.status === 'pendente' ? 'selected' : ''}>Não lidos</option><option value="lido" ${CERT_FILTRO.status === 'lido' ? 'selected' : ''}>Lidos (todos)</option><option value="lido_com" ${CERT_FILTRO.status === 'lido_com' ? 'selected' : ''}>Lidos com pedido</option><option value="lido_sem" ${CERT_FILTRO.status === 'lido_sem' ? 'selected' : ''}>Lidos sem pedido</option><option value="conferir" ${CERT_FILTRO.status === 'conferir' ? 'selected' : ''}>Para conferir</option><option value="sem_ultra" ${CERT_FILTRO.status === 'sem_ultra' ? 'selected' : ''}>Chapa sem ultrassom</option></select>
+      <select onchange="CERT_FILTRO.status=this.value;renderTabelaRastreab()"><option value="">Qualquer leitura</option><option value="pendente" ${CERT_FILTRO.status === 'pendente' ? 'selected' : ''}>Não lidos</option><option value="lido" ${CERT_FILTRO.status === 'lido' ? 'selected' : ''}>Lidos (todos)</option><option value="lido_com" ${CERT_FILTRO.status === 'lido_com' ? 'selected' : ''}>Lidos com pedido</option><option value="lido_sem" ${CERT_FILTRO.status === 'lido_sem' ? 'selected' : ''}>Lidos sem pedido</option><option value="conferir" ${CERT_FILTRO.status === 'conferir' ? 'selected' : ''}>Para conferir</option><option value="sem_ultra" ${CERT_FILTRO.status === 'sem_ultra' ? 'selected' : ''}>Chapa sem ultrassom</option><option value="ultra_avulso" ${CERT_FILTRO.status === 'ultra_avulso' ? 'selected' : ''}>Relatórios de ultrassom avulsos</option></select>
       <button class="btn btn-primary so-editor" onclick="escolherPdfCert(null)" ${CERT_SERVICO_ON ? '' : 'disabled'} title="Escolha um ou vários PDFs: o sistema lê e liga ao nº que o almoxarifado digitou">📄 Ler certificados (PDF)</button>
       <button class="btn so-editor" onclick="organizarPastasCert()" ${CERT_SERVICO_ON ? '' : 'disabled'} title="Cria as pastas de cada pedido em CERTIFICADOS DE TODOS OS PEDIDOS (CAP I a VII) e põe cada PDF lido na pasta do item">🗂 Organizar pastas</button>
       <button class="btn so-editor" onclick="anexarUltrassonsManual()" ${CERT_SERVICO_ON ? '' : 'disabled'} title="Acha pela corrida o certificado de cada relatório de ultrassom avulso e junta no mesmo PDF (primeiro o certificado, depois o relatório)">🔗 Anexar ultrassom</button>
@@ -1912,7 +1918,7 @@ function renderTabelaRastreab(){
     ? `<td><input value="${esc(c[campo] || '')}" placeholder="${ph || ''}" ${campo === 'produto' && c.observacao ? `title="${esc(c.observacao)}"` : ''} onchange="salvarCampoCert(${c.id}, '${campo}', this.value)"></td>`
     : `<td>${esc(c[campo] || '—')}</td>`;
   wrap.innerHTML = `<div class="tbl-wrap" id="rtWrap"><table class="dtbl rt-tbl">
-    <thead><tr><th>Pedido</th><th>O.C.</th><th>NF</th><th>Fornecedor</th><th>Nº certificado</th><th>Usina</th><th>Material</th><th>Bitola</th><th>Norma</th><th>Corrida</th><th>Data cert.</th><th>Desenhos</th><th title="Item do Databook onde o certificado entra (o leitor sugere; você confere)">Item do Databook</th><th>Leitura</th><th></th><th title="Dia em que o sistema leu o PDF">Lido em</th></tr></thead>
+    <thead><tr><th>Pedido</th><th>O.C.</th><th>NF</th><th>Fornecedor</th><th>Nº certificado</th><th>Usina</th><th>Material</th><th>Bitola</th><th>Norma</th><th>Corrida</th><th>Data cert.</th><th>Desenhos</th><th title="Item do Databook onde o certificado entra (o leitor sugere; você confere)">Item do Databook</th><th>Leitura</th><th></th><th title="Dia em que o sistema leu o PDF">Lido em</th><th title="Relatório de ultrassom: obrigatório em chapa a partir de 19 mm (3/4&quot;)">Ultrassom</th></tr></thead>
     <tbody>${lista.map(c => {
       const [cls, lbl] = CERT_LEIT[c.leitura_status] || CERT_LEIT.pendente;
       return `<tr class="${c.protocolo_item_id ? '' : 'rt-solto'}" ${c.protocolo_item_id ? '' : 'title="Lido do PDF, mas o almoxarife ainda não lançou este nº em nenhuma NF"'}>
@@ -1932,16 +1938,15 @@ function renderTabelaRastreab(){
             ? `<span class="rt-st st-pend" title="PDF em ${esc(c.arquivo)} — espera o almoxarife lançar este nº numa NF">📁 sem pedido</span>`
             : `<span class="rt-st st-pend" title="PDF ainda em ${esc(c.arquivo)} — falta o item do Databook">📁 aguardando</span>`) : ''}
         ${c.enviado_databook_em ? `<span class="rt-st st-ok" title="PDF copiado para a pasta do Databook em ${new Date(c.enviado_databook_em).toLocaleString('pt-BR')}">no Databook</span>` : ''}</td>
-      <td><span class="rt-st ${cls}">${lbl}</span>${exigeUltrassom(c) ? (ultrassomAnexado(c)
-        ? ` <span class="rt-st st-ok" title="${esc(c.observacao)}">🔊 ultrassom anexado</span>`
-        : ` <span class="rt-st st-err" title="Chapa a partir de 19 mm (3/4&quot;): falta o relatório de ultrassom. Se chegou com a chapa, suba o PDF; se não, a R&C faz aqui.">⚠ falta ultrassom</span>`) : ''}</td>
+      <td><span class="rt-st ${cls}">${lbl}</span></td>
       <td style="white-space:nowrap">
         ${c.arquivo ? `<button class="btn btn-sm" title="Abrir o PDF deste certificado" onclick="abrirPdfCert(${c.id})" ${CERT_SERVICO_ON ? '' : 'disabled'}>📄</button>` : ''}
         ${c.arquivo && c.item_databook && !c.enviado_databook_em ? `<button class="btn btn-sm so-editor" title="Copiar o PDF para a pasta do item no Databook do pedido" onclick="enviarUmCertDatabook(${c.id})" ${CERT_SERVICO_ON ? '' : 'disabled'}>📘 Enviar</button>` : ''}
         <button class="btn btn-sm so-editor" title="Ler o PDF deste certificado" onclick="escolherPdfCert(${c.id})" ${CERT_SERVICO_ON ? '' : 'disabled'}>🔍 Ler</button>
         <button class="btn btn-sm so-editor" title="Apagar este certificado" onclick="apagarCert(${c.id})">✕</button>
       </td>
-      <td style="white-space:nowrap" ${c.lido_em ? `title="${esc(new Date(c.lido_em).toLocaleString('pt-BR'))}"` : ''}>${c.lido_em ? new Date(c.lido_em).toLocaleDateString('pt-BR') : '—'}</td></tr>`;
+      <td style="white-space:nowrap" ${c.lido_em ? `title="${esc(new Date(c.lido_em).toLocaleString('pt-BR'))}"` : ''}>${c.lido_em ? new Date(c.lido_em).toLocaleDateString('pt-BR') : '—'}</td>
+      <td style="white-space:nowrap">${(() => { const u = statusUltrassom(c); return u.tipo ? `<span class="rt-st ${u.tipo === 'ok' ? 'st-ok' : u.tipo === 'falta' ? 'st-err' : u.tipo === 'sem_esp' ? 'st-pend' : ''}" ${u.tipo === 'na' ? 'style="background:var(--bg2);color:var(--text-muted)"' : ''} title="${esc(u.title)}">${esc(u.txt)}</span>` : '—'; })()}</td></tr>`;
     }).join('')}</tbody></table></div>`;
   conectarBarraFlutuanteCert();
 }
@@ -2241,7 +2246,19 @@ function espessuraMm(bitola){
 }
 // chapa a partir de 19 mm: o relatório de ultrassom é obrigatório (Chapa Grossa já significa ≥ 19 mm)
 const exigeUltrassom = c => !ehUltrassomCert(c) && (/chapa\s+grossa/i.test(c.produto || '') || (/chapa/i.test(c.produto || '') && (espessuraMm(c.bitola) || 0) >= 19));
-const faltaUltrassom = c => exigeUltrassom(c) && !ultrassomAnexado(c);
+// coluna "Ultrassom": ok (anexado, com a empresa) · na (chapa abaixo de 19 mm) · falta (chapa ≥ 19 mm sem relatório) · sem_esp (chapa sem espessura lida)
+function statusUltrassom(c){
+  if (ehUltrassomCert(c)) return { tipo: '' };
+  if (ultrassomAnexado(c)){
+    const m = String(c.observacao || '').match(/relat[oó]rio de ultrassom\s+(\S+)(?:\s+\(([^)]+)\))?\s+anexado/i);
+    return { tipo: 'ok', txt: '✓ OK' + (m ? ' — ' + (m[2] || 'R&C') : ''), title: c.observacao };
+  }
+  if (!/chapa/i.test(c.produto || '')) return { tipo: '' };
+  if (exigeUltrassom(c)) return { tipo: 'falta', txt: '⚠ FALTA relatório', title: 'Chapa a partir de 19 mm (3/4"): o relatório de ultrassom é obrigatório. Se chegou com a chapa, suba o PDF; se não, a R&C faz aqui.' };
+  if (espessuraMm(c.bitola) != null) return { tipo: 'na', txt: 'Não aplica', title: 'Chapa abaixo de 19 mm (3/4"): não precisa de relatório de ultrassom.' };
+  return { tipo: 'sem_esp', txt: '? sem espessura', title: 'Não li a espessura da chapa; preencha a bitola para saber se precisa de ultrassom (a partir de 19 mm).' };
+}
+const faltaUltrassom = c => statusUltrassom(c).tipo === 'falta';
 
 function acharCertDoUltrassom(r){
   const cor = corridasDe(r.corrida);
@@ -2287,7 +2304,8 @@ async function anexarUltrassons(){
       const resp = await fetch(CERT_SERVICO + '/anexar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ arquivo: c.arquivo, extra: r.arquivo }) });
       const j = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(j.detail || resp.status);
-      const tag = `Relatório de ultrassom ${r.numero} anexado ao PDF (${new Date().toLocaleDateString('pt-BR')})`;
+      const emp = r.usina === 'R&C ULTRASSOM' ? 'R&C' : (r.usina || 'R&C');
+      const tag = `Relatório de ultrassom ${r.numero} (${emp}) anexado ao PDF em ${new Date().toLocaleDateString('pt-BR')}`;
       // mesmo certificado em vários pedidos: todas as linhas dele passam a constar com o relatório
       for (const x of CERTS.filter(y => chaveCert(y.numero) === chaveCert(c.numero))){
         const obs = [x.observacao, tag].filter(Boolean).join(' · ');
@@ -2345,8 +2363,8 @@ async function abrirPdfCert(id){
 }
 
 function exportarCertsCsv(){
-  const cab = ['Pedido', 'O.C.', 'NF', 'Fornecedor', 'Nº certificado', 'Usina', 'Material', 'Bitola', 'Norma', 'Corrida', 'Data cert.', 'Desenhos', 'Leitura', 'Ultrassom (chapa ≥ 19 mm)', 'Lido em'];
-  const lin = certsFiltrados().map(c => [c.pedido, c.oc, c.nf, c.fornecedor, c.numero, c.usina, c.produto, c.bitola, c.norma, c.corrida, c.data_cert, desenhosCert(c), (CERT_LEIT[c.leitura_status] || [])[1], exigeUltrassom(c) ? (ultrassomAnexado(c) ? 'anexado' : 'FALTA') : '', c.lido_em ? new Date(c.lido_em).toLocaleDateString('pt-BR') : '']);
+  const cab = ['Pedido', 'O.C.', 'NF', 'Fornecedor', 'Nº certificado', 'Usina', 'Material', 'Bitola', 'Norma', 'Corrida', 'Data cert.', 'Desenhos', 'Leitura', 'Lido em', 'Ultrassom'];
+  const lin = certsFiltrados().map(c => [c.pedido, c.oc, c.nf, c.fornecedor, c.numero, c.usina, c.produto, c.bitola, c.norma, c.corrida, c.data_cert, desenhosCert(c), (CERT_LEIT[c.leitura_status] || [])[1], c.lido_em ? new Date(c.lido_em).toLocaleDateString('pt-BR') : '', statusUltrassom(c).txt || '']);
   const csv = [cab, ...lin].map(r => r.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(';')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
