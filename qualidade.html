@@ -2260,16 +2260,28 @@ function statusUltrassom(c){
 }
 const faltaUltrassom = c => statusUltrassom(c).tipo === 'falta';
 
+// mesmo certificado, mesmo com a escrita diferente: 8130618102-10 = 8130618102/000010 = 8130618102 · 171806(R1) = 171806 · zeros à esquerda
+function mesmoNumCert(a, b){
+  const ka = chaveCert(a).replace(/^0+/, ''), kb = chaveCert(b).replace(/^0+/, '');
+  if (!ka || !kb) return false;
+  if (ka === kb) return true;
+  if (/^\d{10}/.test(ka) && /^\d{10}/.test(kb)) return ka.slice(0, 10) === kb.slice(0, 10);   // Gerdau: 10 dígitos + sufixo do item
+  const [c, l] = ka.length <= kb.length ? [ka, kb] : [kb, ka];
+  return c.length >= 6 && l.startsWith(c) && /^r\d+$/.test(l.slice(c.length));                  // revisão: 171806(R1)
+}
+
 function acharCertDoUltrassom(r){
   const cor = corridasDe(r.corrida);
-  const ref = chaveCorrida((String(r.observacao || '').match(/certificado\s+(\d{6,12})/i) || [])[1]);
+  const ref = (String(r.observacao || '').match(/certificado\s+([0-9][0-9A-Za-z\-\/()]*)/i) || [])[1];   // nº do certificado que o relatório cita
   const cands = CERTS.filter(x => x.id !== r.id && x.arquivo && !ehUltrassomCert(x));
-  let achados = cor.length ? cands.filter(x => corridasDe(x.corrida).some(k => cor.includes(k))) : [];
-  if (ref){
-    const pelaRef = cands.filter(x => chaveCorrida(x.numero) === ref);
-    if (pelaRef.length && (!achados.length || achados.length > 1)) achados = pelaRef;
+  // 1º o nº do certificado citado no relatório (mais seguro); senão a corrida
+  let achados = ref ? cands.filter(x => mesmoNumCert(x.numero, ref)) : [];
+  if (achados.length > 1){   // vários itens do mesmo nº (8130618102-10, -20): fica o que o relatório cita por inteiro
+    const exato = achados.filter(x => chaveCert(x.numero).replace(/^0+/, '') === chaveCert(ref).replace(/^0+/, ''));
+    if (exato.length) achados = exato;
   }
-  const numeros = [...new Set(achados.map(x => chaveCert(x.numero)))];
+  if (!achados.length && cor.length) achados = cands.filter(x => corridasDe(x.corrida).some(k => cor.includes(k)));
+  const numeros = [...new Set(achados.map(x => chaveCert(x.numero).replace(/^0+/, '').slice(0, 10)))];
   return { achados, ambiguo: numeros.length > 1 };
 }
 
@@ -2292,7 +2304,7 @@ async function anexarUltrassons(){
   const rels = CERTS.filter(x => ehUltrassomCert(x) && x.arquivo);
   for (const r of rels){
     try {
-      if (!corridasDe(r.corrida).length && !/certificado\s+\d{6,12}/i.test(r.observacao || '') && !/corrida n[ãa]o encontrada/i.test(r.observacao || '')){
+      if (!corridasDe(r.corrida).length && !/certificado\s+\d{5,12}/i.test(r.observacao || '') && !/corrida n[ãa]o encontrada/i.test(r.observacao || '')){
         iniciarProgressoCert(1, 1, r.numero);
         try { await relerUltrassomCert(r); } finally { await pararProgressoCert(); }
       }
