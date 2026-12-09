@@ -1568,7 +1568,8 @@ function resumoRecebidos(){
   const naBase = new Set(CERTS.map(c => c.arquivo));
   const arqs = CERT_RECEB.arquivos || [];
   return {
-    novos: arqs.filter(a => !a.lido && a.estavel && !naBase.has(a.arquivo)),
+    // novo = ainda não lido e sem linha; OU já ligado a uma linha que ficou "conferir" sem usina (a 1ª leitura não preencheu nada: lê de novo)
+    novos: arqs.filter(a => !a.lido && a.estavel && (!naBase.has(a.arquivo) || CERTS.some(c => c.arquivo === a.arquivo && c.leitura_status === 'conferir' && !c.usina))),
     copiando: arqs.filter(a => !a.estavel),
     semNumero: arqs.filter(a => a.lido && !naBase.has(a.arquivo)),
     esperando: arqs.filter(a => naBase.has(a.arquivo)),
