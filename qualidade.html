@@ -1521,7 +1521,7 @@ async function irDatabook(id){
 // protocolo; usina, material, bitola, norma e corrida vêm da leitura. sql/087.
 const CERT_SERVICO = 'http://127.0.0.1:8020';
 let CERTS = [], CERT_TABELA_OK = true, CERT_SERVICO_ON = false, CERT_LENDO = false;
-const CERT_FILTRO = { pedido: '', q: '', status: '', desenho: '' };
+const CERT_FILTRO = { pedido: '', q: '', status: '', desenho: '', lidoEm: '' };
 const CERT_LEIT = { pendente: ['st-pend', 'Não lido'], lido: ['st-ok', 'Lido'], conferir: ['st-err', 'Conferir'] };
 
 async function irRastreab(){
@@ -1871,6 +1871,12 @@ function certsFiltrados(){
       const termos = CERT_FILTRO.desenho.split(/[,;]+/).map(norm).filter(Boolean);
       if (termos.length && !termos.some(x => dc.includes(x))) return false;
     }
+    if (CERT_FILTRO.lidoEm){   // só os lidos nesse dia (data local, a mesma que aparece na coluna "Lido em")
+      if (!c.lido_em) return false;
+      const d = new Date(c.lido_em);
+      const iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      if (iso !== CERT_FILTRO.lidoEm) return false;
+    }
     if (!q) return true;
     return [c.numero, c.oc, c.nf, c.pedido, c.fornecedor, c.usina, c.produto, c.norma, c.bitola, c.corrida, desenhosCert(c)]
       .some(v => String(v || '').toLowerCase().includes(q));
@@ -1896,6 +1902,7 @@ function renderRastreab(){
     <div class="search-row">
       <input class="main" id="rtBusca" placeholder="🔍 Buscar por nº do certificado, NF, O.C., fornecedor, material, corrida ou desenho..." value="${esc(CERT_FILTRO.q)}" oninput="CERT_FILTRO.q=this.value;renderTabelaRastreab()">
       <input id="rtFiltroDesenho" placeholder="Desenho contém…" title="Mostra só os certificados cujo desenho contém o texto. Vírgula separa vários (ex.: 73812, 73813)" value="${esc(CERT_FILTRO.desenho)}" oninput="CERT_FILTRO.desenho=this.value;renderTabelaRastreab()" style="width:160px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg2);color:inherit;font-size:13px">
+      <input type="date" id="rtFiltroLidoEm" title="Mostra só os certificados lidos nesta data (coluna Lido em). Clique no X do campo para limpar" value="${esc(CERT_FILTRO.lidoEm)}" onchange="CERT_FILTRO.lidoEm=this.value;renderTabelaRastreab()" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg2);color:inherit;font-size:13px">
       <select onchange="CERT_FILTRO.pedido=this.value;renderTabelaRastreab()"><option value="">Todos os pedidos</option>${pedidos.map(p => `<option ${p === CERT_FILTRO.pedido ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
       <select onchange="CERT_FILTRO.status=this.value;renderTabelaRastreab()"><option value="">Qualquer leitura</option><option value="pendente" ${CERT_FILTRO.status === 'pendente' ? 'selected' : ''}>Não lidos</option><option value="lido" ${CERT_FILTRO.status === 'lido' ? 'selected' : ''}>Lidos (todos)</option><option value="lido_com" ${CERT_FILTRO.status === 'lido_com' ? 'selected' : ''}>Lidos com pedido</option><option value="lido_sem" ${CERT_FILTRO.status === 'lido_sem' ? 'selected' : ''}>Lidos sem pedido</option><option value="conferir" ${CERT_FILTRO.status === 'conferir' ? 'selected' : ''}>Para conferir</option><option value="sem_ultra" ${CERT_FILTRO.status === 'sem_ultra' ? 'selected' : ''}>Chapa sem ultrassom</option><option value="ultra_avulso" ${CERT_FILTRO.status === 'ultra_avulso' ? 'selected' : ''}>Relatórios de ultrassom avulsos</option></select>
       <button class="btn btn-primary so-editor" onclick="escolherPdfCert(null)" ${CERT_SERVICO_ON ? '' : 'disabled'} title="Escolha um ou vários PDFs: o sistema lê e liga ao nº que o almoxarifado digitou">📄 Ler certificados (PDF)</button>
