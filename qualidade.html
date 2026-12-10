@@ -317,6 +317,7 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
         <button class="mod-tab" id="tabDesvios" onclick="irDesvios()">⚠️ Controle de Desvio Cliente</button>
         <button class="mod-tab" id="tabDatabooks" onclick="irDatabooks()">📘 Databooks</button>
         <button class="mod-tab" id="tabRastreab" onclick="irRastreab()">🔎 Rastreabilidade</button>
+        <button class="mod-tab" id="tabInstrumentos" onclick="irInstrumentos()">📏 Instrumentos de medição</button>
         <button class="mod-tab" id="tabCertificados" onclick="irCertificados()">📨 Certificados pendentes <span id="badgeCert"></span></button>
       </div>
       <div class="nav-bar" id="navBar"></div>
@@ -406,13 +407,17 @@ function renderNav(){
   const emDatabooks = VISAO === 'databooks' || VISAO === 'databookNovo' || VISAO === 'databook';
   const emCert = VISAO === 'certificados';
   const emRastreab = VISAO === 'rastreab';
-  document.getElementById('tabRNC').classList.toggle('active', !emDesvios && !emDatabooks && !emCert && !emRastreab);
+  const emInstr = VISAO === 'instrumentos';
+  document.getElementById('tabInstrumentos').classList.toggle('active', emInstr);
+  document.getElementById('tabRNC').classList.toggle('active', !emDesvios && !emDatabooks && !emCert && !emRastreab && !emInstr);
   document.getElementById('tabDesvios').classList.toggle('active', emDesvios);
   document.getElementById('tabDatabooks').classList.toggle('active', emDatabooks);
   document.getElementById('tabRastreab').classList.toggle('active', emRastreab);
   document.getElementById('tabCertificados').classList.toggle('active', emCert);
   let h;
-  if (emRastreab){
+  if (emInstr){
+    h = `<span class="nav-crumb active">Qualidade — Instrumentos de medição (calibração e verificação)</span>`;
+  } else if (emRastreab){
     h = `<span class="nav-crumb active">Qualidade — Rastreabilidade de certificados de matéria-prima</span>`;
   } else if (emCert){
     h = `<span class="nav-crumb active">Qualidade — Certificados pendentes de fornecedor</span>`;
@@ -1512,6 +1517,151 @@ async function irDatabook(id){
   document.getElementById('content').innerHTML = '<div class="empty">Carregando databook...</div>';
   await carregarDatabook(id);
   renderNav(); renderDatabook();
+}
+
+// ── INSTRUMENTOS DE MEDIÇÃO (substitui a planilha MG-007) ────────────────
+// Calibração (laboratório externo, validade de 2 anos) e verificação (interna, contra um instrumento
+// de referência calibrado). Tabela instrumentos_medicao: sql/098. Só Qualidade/Admin editam.
+let INSTR = [], INSTR_OK = true;
+const INSTR_F = { tipo: 'calibracao', q: '', status: '', descartados: false };
+const INSTR_SIT = { '': '—', em_calibracao: 'Em calibração', reprovado: 'Reprovado', descartado: 'Descartado' };
+const INSTR_ANOS = 2;   // padrão da Qualidade: próxima calibração = data + 2 anos
+
+async function irInstrumentos(){
+  VISAO = 'instrumentos'; renderNav(); clearMsg();
+  document.getElementById('content').innerHTML = '<div class="empty">Carregando instrumentos...</div>';
+  const { data, error } = await sb.from('instrumentos_medicao').select('*').order('codigo');
+  INSTR_OK = !error;
+  if (error) showMsg('Instrumentos: ' + error.message + (/relation|does not exist|schema cache/i.test(error.message) ? ' — rode o sql/098_instrumentos_medicao.sql no Supabase.' : ''), false);
+  INSTR = (data || []).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'pt-BR', { numeric: true }));
+  renderInstrumentos();
+}
+
+function instrProxima(c){
+  if (!c.data_calibracao) return null;
+  const d = new Date(c.data_calibracao + 'T00:00:00');
+  d.setFullYear(d.getFullYear() + INSTR_ANOS);
+  return d;
+}
+// → [classe, texto, chave do filtro]
+function instrStatus(c){
+  if (c.tipo === 'verificacao'){
+    const s = String(c.status_verificacao || '').toUpperCase();
+    return s === 'AP' ? ['st-ok', 'Aprovado', 'ok'] : s ? ['st-err', 'Reprovado', 'reprovado'] : ['st-pend', 'Pendente', 'pendente'];
+  }
+  if (c.situacao === 'descartado') return ['st-na', 'Descartado', 'descartado'];
+  if (c.situacao === 'reprovado') return ['st-err', 'Reprovado', 'reprovado'];
+  if (c.situacao === 'em_calibracao') return ['st-pend', 'Em calibração', 'em_calibracao'];
+  const p = instrProxima(c);
+  if (!p) return ['st-pend', 'Pendente', 'pendente'];
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  const dias = Math.round((p - hoje) / 86400000);
+  if (dias < 0) return ['st-err', 'Vencido há ' + (-dias) + ' d', 'vencido'];
+  if (dias <= 30) return ['st-pend', 'Vence em ' + dias + ' d', 'vence'];
+  return ['st-ok', 'Aprovado', 'ok'];
+}
+
+function instrFiltrados(){
+  const q = INSTR_F.q.trim().toLowerCase();
+  return INSTR.filter(c => {
+    if (c.tipo !== INSTR_F.tipo) return false;
+    const st = instrStatus(c)[2];
+    if (!INSTR_F.descartados && st === 'descartado' && INSTR_F.status !== 'descartado') return false;
+    if (INSTR_F.status && st !== INSTR_F.status) return false;
+    if (!q) return true;
+    return [c.codigo, c.descricao, c.setor, c.responsavel, c.marca, c.laboratorio, c.certificado, c.rastreabilidade, c.instrumento_referencia]
+      .some(v => String(v || '').toLowerCase().includes(q));
+  });
+}
+
+function renderInstrumentos(){
+  const cont = document.getElementById('content');
+  if (!INSTR_OK){ cont.innerHTML = '<div class="empty">A tabela de instrumentos ainda não existe. Rode o <b>sql/098_instrumentos_medicao.sql</b> no Supabase.</div>'; return; }
+  const doTipo = INSTR.filter(c => c.tipo === INSTR_F.tipo);
+  const n = {};
+  doTipo.forEach(c => { const k = instrStatus(c)[2]; n[k] = (n[k] || 0) + 1; });
+  const chip = (k, cls, txt) => n[k] ? `<span class="${cls}" style="cursor:pointer" onclick="INSTR_F.status='${k}';renderInstrumentos()">${txt.replace('#', n[k])}</span>` : '';
+  const cal = INSTR_F.tipo === 'calibracao';
+  const opts = cal
+    ? [['', 'Qualquer situação'], ['ok', 'Aprovados'], ['vence', 'Vencem em 30 dias'], ['vencido', 'Vencidos'], ['pendente', 'Pendentes (sem data)'], ['em_calibracao', 'Em calibração'], ['reprovado', 'Reprovados'], ['descartado', 'Descartados']]
+    : [['', 'Qualquer situação'], ['ok', 'Aprovados'], ['reprovado', 'Reprovados'], ['pendente', 'Pendentes']];
+  cont.innerHTML = `
+    <div class="mod-tabs" style="margin-bottom:12px">
+      <button class="mod-tab ${cal ? 'active' : ''}" onclick="INSTR_F.tipo='calibracao';INSTR_F.status='';renderInstrumentos()">Controle de calibração (MG-007A)</button>
+      <button class="mod-tab ${cal ? '' : 'active'}" onclick="INSTR_F.tipo='verificacao';INSTR_F.status='';renderInstrumentos()">Controle de verificação (MG-007B)</button>
+    </div>
+    <div class="db-resumo"><span>${doTipo.length} instrumento(s)</span>${chip('ok', 'ok', '✓ # aprovado(s)')}${chip('vence', 'pend', '⏰ # vence(m) em 30 dias')}${chip('vencido', 'err', '⚠ # vencido(s)')}${chip('pendente', 'pend', '● # pendente(s)')}${chip('em_calibracao', 'pend', '# em calibração')}${chip('reprovado', 'err', '# reprovado(s)')}${chip('descartado', '', '# descartado(s)')}</div>
+    <div class="search-row">
+      <input class="main" placeholder="🔍 Buscar por código, descrição, setor, responsável, laboratório, certificado..." value="${esc(INSTR_F.q)}" oninput="INSTR_F.q=this.value;renderTabelaInstr()">
+      <select onchange="INSTR_F.status=this.value;renderInstrumentos()">${opts.map(([v, t]) => `<option value="${v}" ${INSTR_F.status === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      ${cal ? `<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" ${INSTR_F.descartados ? 'checked' : ''} onchange="INSTR_F.descartados=this.checked;renderTabelaInstr()"> mostrar descartados</label>` : ''}
+      <button class="btn btn-primary so-editor" onclick="novoInstrumento()">➕ Novo instrumento</button>
+    </div>
+    <div id="instrTabela"></div>`;
+  renderTabelaInstr();
+}
+
+function renderTabelaInstr(){
+  const wrap = document.getElementById('instrTabela');
+  if (!wrap) return;
+  const lista = instrFiltrados();
+  if (!lista.length){ wrap.innerHTML = '<div class="empty">Nenhum instrumento nesse filtro.</div>'; return; }
+  const ed = !SOMENTE_LEITURA, cal = INSTR_F.tipo === 'calibracao';
+  const txt = (c, campo, w) => ed ? `<td><input value="${esc(c[campo] || '')}" style="min-width:${w || 90}px" onchange="salvarInstr(${c.id}, '${campo}', this.value)"></td>` : `<td>${esc(c[campo] || '—')}</td>`;
+  const dt = (c, campo) => ed ? `<td><input type="date" value="${c[campo] || ''}" style="min-width:130px" onchange="salvarInstr(${c.id}, '${campo}', this.value)"></td>` : `<td>${c[campo] ? fmtData(c[campo]) : '—'}</td>`;
+  const lin = c => {
+    const [cls, lbl] = instrStatus(c);
+    const p = instrProxima(c);
+    const st = `<td><span class="rt-st ${cls}">${esc(lbl)}</span></td>`;
+    const x = ed ? `<td><button class="btn btn-sm" title="Excluir este instrumento" onclick="excluirInstr(${c.id})">✕</button></td>` : '';
+    if (cal) return `<tr>${txt(c, 'codigo', 80)}${txt(c, 'descricao', 150)}${txt(c, 'unidade', 50)}${txt(c, 'intervalo', 80)}${txt(c, 'responsavel')}${txt(c, 'setor')}${txt(c, 'limite_aceitacao', 70)}
+      ${dt(c, 'data_calibracao')}<td style="white-space:nowrap" title="Data da calibração + ${INSTR_ANOS} anos">${c.situacao ? '—' : p ? p.toLocaleDateString('pt-BR') : '—'}</td>
+      ${txt(c, 'rastreabilidade', 100)}${txt(c, 'laboratorio', 100)}${txt(c, 'certificado', 100)}
+      <td>${ed ? `<select onchange="salvarInstr(${c.id}, 'situacao', this.value)" style="padding:3px 4px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:inherit;font-size:12px">${Object.entries(INSTR_SIT).map(([k, v]) => `<option value="${k}" ${(c.situacao || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select>` : esc(INSTR_SIT[c.situacao || ''])}</td>${st}${x}</tr>`;
+    return `<tr>${txt(c, 'codigo', 90)}${txt(c, 'descricao', 120)}${txt(c, 'unidade', 50)}${txt(c, 'intervalo', 80)}${txt(c, 'setor')}${txt(c, 'limite_aceitacao', 60)}${txt(c, 'marca', 80)}${dt(c, 'data_entrega')}${txt(c, 'responsavel', 140)}${txt(c, 'instrumento_referencia', 90)}
+      <td>${ed ? `<select onchange="salvarInstr(${c.id}, 'status_verificacao', this.value)" style="padding:3px 4px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:inherit;font-size:12px"><option value="">—</option><option value="AP" ${c.status_verificacao === 'AP' ? 'selected' : ''}>AP</option><option value="REP" ${c.status_verificacao === 'REP' ? 'selected' : ''}>REP</option></select>` : esc(c.status_verificacao || '—')}</td>${st}${x}</tr>`;
+  };
+  const cab = cal
+    ? ['Código', 'Descrição', 'Unid.', 'Intervalo', 'Responsável', 'Setor', 'Limite aceit.', 'Data calibração', `Próxima (+${INSTR_ANOS} anos)`, 'Rastreab. do padrão', 'Laboratório', 'Nº certificado', 'Situação', 'Status']
+    : ['Código', 'Descrição', 'Unid.', 'Intervalo', 'Localização', 'Limite aceit.', 'Marca', 'Data de entrega', 'Responsável', 'Instr. referência', 'Verif.', 'Status'];
+  wrap.innerHTML = `<div class="tbl-wrap"><table class="dtbl rt-tbl"><thead><tr>${cab.map(h => `<th>${h}</th>`).join('')}${ed ? '<th></th>' : ''}</tr></thead><tbody>${lista.map(lin).join('')}</tbody></table></div>`;
+}
+
+async function salvarInstr(id, campo, valor){
+  const v = String(valor || '').trim() || null;
+  const { error } = await sb.from('instrumentos_medicao').update({ [campo]: v, atualizado_em: new Date().toISOString() }).eq('id', id);
+  if (error){ showMsg('Não consegui salvar: ' + error.message, false); return; }
+  const c = INSTR.find(x => x.id === id);
+  if (c){
+    c[campo] = v;
+    if (campo === 'data_calibracao' && v && (c.situacao === 'reprovado' || c.situacao === 'em_calibracao')){   // recalibrou: sai de "reprovado / em calibração"
+      c.situacao = null;
+      await sb.from('instrumentos_medicao').update({ situacao: null }).eq('id', id);
+    }
+  }
+  renderInstrumentos();
+}
+
+async function novoInstrumento(){
+  const codigo = (prompt('Código do instrumento (ex.: MDE-150):') || '').trim();
+  if (!codigo) return;
+  const descricao = (prompt('Descrição (ex.: Paquímetro Universal):') || '').trim();
+  if (!descricao) return;
+  const { data, error } = await sb.from('instrumentos_medicao').insert({ tipo: INSTR_F.tipo, codigo, descricao, unidade: 'mm' }).select().single();
+  if (error){ showMsg(/duplicate|unique/i.test(error.message) ? 'Já existe um instrumento com esse código.' : 'Não consegui criar: ' + error.message, false); return; }
+  INSTR.push(data);
+  INSTR_F.q = codigo; INSTR_F.status = '';
+  renderInstrumentos();
+  showMsg(`Instrumento ${codigo} criado. Preencha os dados na linha.`, true);
+}
+
+async function excluirInstr(id){
+  const c = INSTR.find(x => x.id === id);
+  if (!c || !confirm(`Excluir o instrumento ${c.codigo} (${c.descricao})? Para instrumento fora de uso, prefira marcar "Descartado".`)) return;
+  const { error } = await sb.from('instrumentos_medicao').delete().eq('id', id);
+  if (error){ showMsg('Não consegui excluir: ' + error.message, false); return; }
+  INSTR = INSTR.filter(x => x.id !== id);
+  renderInstrumentos();
 }
 
 // ── RASTREABILIDADE DE CERTIFICADOS DE MATÉRIA-PRIMA ─────────────────────
