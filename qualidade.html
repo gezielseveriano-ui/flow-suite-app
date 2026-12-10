@@ -1642,13 +1642,22 @@ async function salvarInstr(id, campo, valor){
   renderInstrumentos();
 }
 
+// próximo código em sequência: calibração MDE-151, MDE-152...; verificação MDE CI - 86, 87...
+function proximoCodigoInstr(tipo){
+  const cal = tipo === 'calibracao';
+  const rx = cal ? /^MDE-(\d+)/i : /^MDE\s*CI\s*-\s*(\d+)/i;
+  const max = INSTR.filter(c => c.tipo === tipo).reduce((m, c) => { const x = rx.exec(String(c.codigo || '').trim()); return x ? Math.max(m, +x[1]) : m; }, 0);
+  const n = max + 1;
+  return cal ? 'MDE-' + String(n).padStart(3, '0') : 'MDE CI - ' + String(n).padStart(2, '0');
+}
+
 async function novoInstrumento(){
-  const codigo = (prompt('Código do instrumento (ex.: MDE-150):') || '').trim();
-  if (!codigo) return;
-  const descricao = (prompt('Descrição (ex.: Paquímetro Universal):') || '').trim();
+  const codigo = proximoCodigoInstr(INSTR_F.tipo);
+  const descricao = (prompt(`Novo instrumento ${codigo}
+Descrição (ex.: Paquímetro Universal):`) || '').trim();
   if (!descricao) return;
   const { data, error } = await sb.from('instrumentos_medicao').insert({ tipo: INSTR_F.tipo, codigo, descricao, unidade: 'mm' }).select().single();
-  if (error){ showMsg(/duplicate|unique/i.test(error.message) ? 'Já existe um instrumento com esse código.' : 'Não consegui criar: ' + error.message, false); return; }
+  if (error){ showMsg(/duplicate|unique/i.test(error.message) ? 'Esse código acabou de ser criado por outra pessoa. Tente de novo.' : 'Não consegui criar: ' + error.message, false); return; }
   INSTR.push(data);
   INSTR_F.q = codigo; INSTR_F.status = '';
   renderInstrumentos();
