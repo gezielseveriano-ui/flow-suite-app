@@ -1772,7 +1772,13 @@ async function excluirInstr(id){
 // o sistema casa o nº lido com o digitado: pedido, O.C., NF e fornecedor vêm do
 // protocolo; usina, material, bitola, norma e corrida vêm da leitura. sql/087.
 const CERT_SERVICO = 'http://127.0.0.1:8020';
-let CERTS = [], CERT_TABELA_OK = true, CERT_SERVICO_ON = false, CERT_LENDO = false;
+let CERTS = [], CERT_TABELA_OK = true, CERT_SERVICO_ON = false, CERT_LENDO = false, CERT_RAIZ = '';
+// pasta padrão do Databook de cada pedido: <CERTIFICADOS DE TODOS OS PEDIDOS>\P-206 (dentro dela: CAP I..VII e DATABOOK, onde sai o PDF final)
+function pastaPadraoPedido(numero){
+  const n = String(numero || '').trim();
+  if (!CERT_RAIZ || !/^p?\s*-?\s*\d{1,6}$/i.test(n)) return '';
+  return CERT_RAIZ.replace(/[\\/]+$/, '') + '\\P-' + n.replace(/\D/g, '');
+}
 const CERT_FILTRO = { pedido: '', q: '', status: '', desenho: '', lidoEm: '' };
 const CERT_LEIT = { pendente: ['st-pend', 'Não lido'], lido: ['st-ok', 'Lido'], conferir: ['st-err', 'Conferir'] };
 
@@ -2104,6 +2110,7 @@ async function checarServicoCert(){
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 1500);
     const r = await fetch(CERT_SERVICO + '/status', { signal: ctl.signal }); clearTimeout(t);
     CERT_SERVICO_ON = r.ok;
+    if (r.ok){ const j = await r.json().catch(() => ({})); if (j.pasta) CERT_RAIZ = j.pasta; }
   } catch { CERT_SERVICO_ON = false; }
   return CERT_SERVICO_ON;
 }
@@ -2704,6 +2711,25 @@ function resumoItensDatabook(itens){
   return r;
 }
 
+async function padronizarPastasDatabook(){
+  if (!(await checarServicoCert())){ showMsg('Abra o leitor de certificados (Iniciar-Certificados) neste PC para padronizar as pastas.', false); return; }
+  const alvo = DATABOOKS.map(d => ({ d, nova: pastaPadraoPedido(d.pedidos?.numero_pedido) })).filter(x => x.nova && x.nova.toLowerCase() !== String(x.d.pasta || '').toLowerCase());
+  const semPadrao = DATABOOKS.filter(d => !pastaPadraoPedido(d.pedidos?.numero_pedido)).map(d => d.pedidos?.numero_pedido);
+  if (!alvo.length){ showMsg('Todas as pastas já estão no padrão.' + (semPadrao.length ? ' Fora do padrão por nome de pedido: ' + semPadrao.join(', ') : ''), true); return; }
+  if (!confirm('Mudar a pasta de ' + alvo.length + ' Databook(s) para o padrão do próprio pedido?\n\n' + alvo.map(x => (x.d.pedidos?.numero_pedido || '?') + ' → ' + x.nova).join('\n') + '\n\nOs arquivos que já estão em outras pastas não são movidos.')) return;
+  const res = [];
+  try {
+    const rr = await fetch(CERT_SERVICO + '/estrutura-pedidos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pedidos: alvo.map(x => x.d.pedidos.numero_pedido) }) });
+    if (!rr.ok) throw new Error((await rr.json().catch(() => ({}))).detail || rr.status);
+  } catch (e){ showMsg('Erro ao criar as pastas dos pedidos: ' + e.message, false); return; }
+  for (const x of alvo){
+    const { error } = await sb.from('databooks').update({ pasta: x.nova }).eq('id', x.d.id);
+    res.push(error ? x.d.pedidos.numero_pedido + ': erro ' + error.message : x.d.pedidos.numero_pedido + ' ok');
+  }
+  await renderListaDatabooks();
+  showMsg('Pastas padronizadas: ' + res.join(' · '), true);
+}
+
 async function renderListaDatabooks(){
   document.getElementById('content').innerHTML = '<div class="empty">Carregando databooks...</div>';
   await carregarDatabooks();
@@ -2724,6 +2750,7 @@ async function renderListaDatabooks(){
   }).join('');
   document.getElementById('content').innerHTML = `<div class="search-row">
       <div style="flex:1;color:var(--text2);font-size:12.5px">Só os pedidos que precisam de data book. Os certificados ficam na pasta do pedido no OneDrive; aqui fica o checklist.</div>
+      <button class="btn so-editor" onclick="padronizarPastasDatabook()" title="Ajusta a pasta de cada Databook para CERTIFICADOS DE TODOS OS PEDIDOS\P-xxx (o próprio pedido)">🗂 Padronizar pastas</button>
       <button class="btn btn-primary so-editor" onclick="irNovoDatabook()">+ Abrir Databook</button>
     </div>
     ${DATABOOKS.length ? `<div class="tbl-wrap"><table class="dtbl">
@@ -2737,7 +2764,7 @@ function renderNovoDatabook(){
   document.getElementById('content').innerHTML = `<div class="section">
     <div class="section-title">Abrir Databook</div>
     <div class="form-grid">
-      <div class="field"><label for="f_db_pedido">Pedido</label><select id="f_db_pedido"><option value="">— escolha —</option>${opts}</select></div>
+      <div class="field"><label for="f_db_pedido">Pedido</label><select id="f_db_pedido" onchange="preencherPastaPadraoDb()"><option value="">— escolha —</option>${opts}</select></div>
       ${campoTexto('db_titulo', 'Título (equipamento)', '', {})}
       ${campoTexto('db_projeto', 'Projeto / contrato (carimbo)', '', {})}
       ${campoTexto('db_subtitulo', 'Fase (carimbo)', 'PROJETO DETALHADO', {})}
@@ -2745,15 +2772,23 @@ function renderNovoDatabook(){
       ${campoTexto('db_numero_contratada', 'Nº MDE (contratada)', '', {})}
       ${campoTexto('db_pasta', 'Pasta do databook neste pedido (caminho completo)', '', { wide: true })}
     </div>
-    <p style="font-size:12px;color:var(--text2);margin-top:10px">A pasta é onde ficam os certificados, no OneDrive do PC da Qualidade. Ex.: <code>C:\\Users\\...\\P819 - CAPANEMA\\QUALIDADE\\DATABOOK</code>. Ao abrir, o sistema cria lá dentro uma pasta por capítulo e uma subpasta por item (padrão PR-G-363).</p>
+    <p style="font-size:12px;color:var(--text2);margin-top:10px">A pasta é preenchida sozinha ao escolher o pedido: <code>CERTIFICADOS DE TODOS OS PEDIDOS\\P-206</code> (cada pedido na sua). Dentro dela ficam CAP I a VII e a pasta <code>DATABOOK</code>, onde sai o PDF final. Ao abrir, o sistema cria lá dentro uma pasta por capítulo e uma subpasta por item (padrão PR-G-363).</p>
     <div class="form-actions"><button class="btn" onclick="irDatabooks()">Cancelar</button><button class="btn btn-primary" id="btnCriarDb" onclick="criarDatabook()">Abrir Databook</button></div>
   </div>`;
+}
+
+async function preencherPastaPadraoDb(){
+  if (!CERT_RAIZ) await checarServicoCert();
+  const sel = document.getElementById('f_db_pedido'), campo = document.getElementById('f_db_pasta');
+  const ped = PEDIDOS.find(p => String(p.id) === sel?.value);
+  if (campo && ped) campo.value = pastaPadraoPedido(ped.numero_pedido);
 }
 
 async function criarDatabook(){
   const v = id => (document.getElementById('f_' + id)?.value || '').trim();
   const pedidoId = Number(v('db_pedido'));
   if (!pedidoId){ showMsg('Escolha o pedido.', false); return; }
+  if (!v('db_pasta')) await preencherPastaPadraoDb();
   if (!v('db_titulo')){ showMsg('Informe o título (equipamento) do databook.', false); return; }
   const btn = document.getElementById('btnCriarDb'); btn.disabled = true;
   const { data: db, error } = await sb.from('databooks').insert({
