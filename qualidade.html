@@ -2019,13 +2019,17 @@ async function enviarUmCertDatabook(id){
 }
 
 async function enviarTodosDatabook(){
-  const lista = certsFiltrados().filter(c => c.arquivo && c.item_databook && !c.enviado_databook_em);
-  if (!lista.length){ showMsg('Nada a enviar: só entram certificados já lidos, com item do Databook escolhido e ainda não enviados.', false); return; }
-  if (!confirm(`Enviar ${lista.length} certificado(s) para a pasta do Databook dos pedidos que têm Databook aberto?`)) return;
+  const prontos = certsFiltrados().filter(c => c.arquivo && c.item_databook && !c.enviado_databook_em);
+  // só entram os que têm pedido com Databook aberto; os sem pedido / sem Databook ficam de fora (o PDF já está na pasta de certificados)
+  const temDatabook = c => { const nums = String(c.pedido || '').split(/[,;]+/).map(soDigitos).filter(n => n && n !== '0'); return CERT_DBS.some(d => nums.includes(soDigitos(d.pedidos?.numero_pedido))); };
+  const lista = prontos.filter(temDatabook), fora = prontos.length - lista.length;
+  if (!lista.length){ showMsg('Nada a enviar: só entram certificados lidos, com item do Databook escolhido, ainda não enviados e de pedido com Databook aberto.' + (fora ? ` (${fora} sem pedido ou sem Databook ficaram de fora)` : ''), false); return; }
+  if (!confirm(`Enviar ${lista.length} certificado(s) para o Databook dos pedidos que têm Databook aberto?` + (fora ? `
+(${fora} sem pedido ou sem Databook não entram)` : ''))) return;
   const res = [];
   for (const c of lista){ try { res.push(await enviarCertDatabook(c)); } catch (e){ res.push(`${c.numero}: erro ${e.message}`); } }
   await carregarCerts(); renderTabelaRastreab();
-  showMsg(res.join(' · '), true);
+  showMsg(res.join(' · ') + (fora ? ` · ${fora} sem pedido/Databook não enviados` : ''), true);
 }
 
 async function carregarCerts(){
