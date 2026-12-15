@@ -943,18 +943,20 @@ function renderTabela(itens){
 
 // ── LANÇAR EM LOTE ──────────────────────────────────────────────────────────
 // chega uma NF com dezenas de itens da mesma OC: filtra a OC, preenche NF e
-// data uma vez e aplica em todas as linhas filtradas (ou só nas marcadas, se
-// tiver alguma marcada) -- e já salva, uma por uma, pela mesma RPC da linha.
+// data uma vez e aplica SÓ nas linhas marcadas (caixinha da esquerda) -- e já
+// salva, uma por uma, pela mesma RPC da linha. Sem nenhuma marcada, não grava
+// nada: antes aplicava em todos os itens filtrados e, com o pedido inteiro na
+// tela, sobrescreveu a data de 876 itens do P-198 (15/12/2026).
 function linhasAlvoLote(){
   const visiveis = window.__itensRenderizados || [];
   const marcadas = visiveis.filter(it => itensSelecionados.has(it.id));
-  return marcadas.length ? { itens: marcadas, tipo: 'marcados' } : { itens: visiveis, tipo: 'filtrados' };
+  return { itens: marcadas, tipo: 'marcados' };
 }
 function atualizarAlvoLote(){
   const el = document.getElementById('loteAlvo');
   if (!el) return;
-  const { itens, tipo } = linhasAlvoLote();
-  el.textContent = `vai aplicar em ${itens.length} item(ns) ${tipo}`;
+  const { itens } = linhasAlvoLote();
+  el.textContent = itens.length ? `vai aplicar em ${itens.length} item(ns) marcado(s)` : 'marque os itens na caixinha da esquerda para aplicar';
 }
 async function aplicarLote(){
   const nf = document.getElementById('loteNf').value.trim();
@@ -962,7 +964,7 @@ async function aplicarLote(){
   const qtdTotal = document.getElementById('loteQtdTotal').checked;
   if (!nf && !data && !qtdTotal){ showMsg('Preencha a NF, a data ou marque "Qtd. recebida = Qtd. solicitada".', false); return; }
   const { itens, tipo } = linhasAlvoLote();
-  if (!itens.length){ showMsg('Nenhum item na lista.', false); return; }
+  if (!itens.length){ showMsg('Marque na tabela (caixinha da esquerda) os itens que vão receber o lançamento.', false); return; }
   const oque = [nf && `NF ${nf}`, data && `data ${data.split('-').reverse().join('/')}`, qtdTotal && 'qtd. recebida = solicitada'].filter(Boolean).join(', ');
   if (!confirm(`Aplicar ${oque} em ${itens.length} item(ns) ${tipo}?`)) return;
 
