@@ -2717,14 +2717,49 @@ async function exportarCertsExcel(){
   ];
   const fino = { style: 'thin', color: { argb: 'FF000000' } };
   const borda = { top: fino, left: fino, bottom: fino, right: fino };
+  const AZUL_ESCURO = 'FF1A4FA0', AZUL_CLARO = 'FFDCE6F1';   // mesmas cores do Excel da Expedição
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Certificados');
   ws.columns = COLS.map(c => ({ width: c.w }));
-  const cab = ws.addRow(COLS.map(c => c.h));
-  cab.height = 24;
+  const NC = COLS.length, LIN_CAB = 6;
+  const fundo = (cell, argb) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb } }; };
+
+  // topo: logo da MDE à esquerda (A1:C4) + título e filtros à direita
+  for (let r = 1; r <= 4; r++) ws.getRow(r).height = 19;
+  ws.getRow(5).height = 6;
+  ws.mergeCells(1, 4, 2, NC);
+  const t = ws.getCell(1, 4);
+  t.value = 'CONTROLE DE CERTIFICADOS — RASTREABILIDADE DE MATÉRIA-PRIMA';
+  t.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
+  t.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+  for (let r = 1; r <= 2; r++) for (let c = 4; c <= NC; c++) fundo(ws.getCell(r, c), AZUL_ESCURO);
+  ws.mergeCells(3, 4, 4, NC);
+  const sub = ws.getCell(3, 4);
+  const f = [];
+  f.push(CERT_FILTRO.pedido ? 'Pedido: ' + CERT_FILTRO.pedido : 'Todos os pedidos');
+  if (CERT_FILTRO.q) f.push('Busca: ' + CERT_FILTRO.q);
+  sub.value = `Emitido em ${new Date().toLocaleDateString('pt-BR')}  ·  ${f.join('  ·  ')}  ·  ${linhas.length} linha(s)`;
+  sub.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF1F2937' } };
+  sub.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+  for (let r = 3; r <= 4; r++) for (let c = 4; c <= NC; c++) fundo(ws.getCell(r, c), AZUL_CLARO);
+  try {
+    const resp = await fetch('assets/logo-mde.png');
+    const buf = await resp.arrayBuffer();
+    const dim = await new Promise(ok => { const im = new Image(); im.onload = () => ok({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => ok(null); im.src = URL.createObjectURL(new Blob([buf], { type: 'image/png' })); });
+    const larguraReg = (COLS[0].w + COLS[1].w + COLS[2].w) * 7 + 15, alturaReg = 4 * 19 * 96 / 72;
+    const razao = dim && dim.h ? dim.w / dim.h : 2.3;
+    let h = alturaReg - 10, w = h * razao;
+    if (w > larguraReg - 10){ w = larguraReg - 10; h = w / razao; }
+    const logoId = wb.addImage({ buffer: buf, extension: 'png' });
+    ws.addImage(logoId, { tl: { col: ((larguraReg - w) / 2) / (larguraReg / 3), row: ((alturaReg - h) / 2) / (alturaReg / 4) }, ext: { width: w, height: h } });
+  } catch (e) { console.warn('Não carreguei a logo da MDE:', e); }
+
+  const cab = ws.getRow(LIN_CAB);
+  COLS.forEach((c, i) => { cab.getCell(i + 1).value = c.h; });
+  cab.height = 26;
   cab.eachCell(cell => {
-    cell.font = { name: 'Calibri', size: 11, bold: true };
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE4D6' } };
+    cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+    fundo(cell, AZUL_ESCURO);
     cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
     cell.border = borda;
   });
@@ -2738,9 +2773,9 @@ async function exportarCertsExcel(){
       if (typeof cell.value === 'number') cell.numFmt = '0';
     });
   });
-  ws.views = [{ state: 'frozen', ySplit: 1 }];
-  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: COLS.length } };
-  ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  ws.views = [{ state: 'frozen', ySplit: LIN_CAB }];
+  ws.autoFilter = { from: { row: LIN_CAB, column: 1 }, to: { row: LIN_CAB, column: COLS.length } };
+  ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: `${LIN_CAB}:${LIN_CAB}` };
   const buffer = await wb.xlsx.writeBuffer();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
