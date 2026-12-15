@@ -298,7 +298,6 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
         <button class="mod-tab" id="tabEstoque" onclick="renderEstoque()">🏷️ Estoque MDE</button>
         <button class="mod-tab" id="tabProtocolo" onclick="renderProtocolo('gerar')">📑 Protocolo</button>
         <button class="mod-tab" id="tabProtocolosGerados" onclick="renderProtocolo('gerados')">🗂️ Protocolos gerados</button>
-        <button class="mod-tab" id="tabPeriodo" onclick="renderPeriodo()">📅 Recebido no período</button>
         <button class="mod-tab" id="tabCertificados" onclick="renderCobrancaCert()">📨 Certificados pendentes <span id="badgeCert"></span></button>
       </div>
       <div class="nav-bar" id="navBar"></div>
@@ -564,7 +563,6 @@ async function init(){
   else if (location.hash === '#protocolo') await renderProtocolo('gerar');
   else if (location.hash === '#protocolos') await renderProtocolo('gerados');
   else if (location.hash === '#certificados') await renderCobrancaCert();
-  else if (location.hash === '#periodo') await renderPeriodo();
   else await renderHome();
   atualizarBadgeCert();
 }
@@ -620,11 +618,10 @@ async function renderHome(){
       <span class="btn" id="btnArqAlmox" onclick="alternarArquivadosAlmox()" style="margin-left:auto">🗄 Pedidos arquivados</span>
     </div>
     <div class="painel-periodo" style="margin:14px 0 18px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--bg2)">
-      <div style="font-weight:600;margin-bottom:8px">📅 Itens recebidos (baixados) no período</div>
+      <div style="font-weight:600;margin-bottom:8px">📅 Itens recebidos (baixados) no período — Excel</div>
       ${htmlPainelPeriodo()}
     </div>
     <div class="cards-pedidos" id="cardsPedidos"><div class="empty">Carregando pedidos...</div></div>`;
-  carregarPeriodo();
 
   let leves;
   try { leves = await buscarContagemPorPedido(); }
@@ -1587,8 +1584,7 @@ function marcarAbaModulo(qual){
   document.getElementById('tabProtocolo').classList.toggle('active', qual === 'protocolo');
   document.getElementById('tabProtocolosGerados').classList.toggle('active', qual === 'protocolos');
   document.getElementById('tabCertificados').classList.toggle('active', qual === 'certificados');
-  document.getElementById('tabPeriodo').classList.toggle('active', qual === 'periodo');
-  try { history.replaceState(null, '', ['estoque', 'protocolo', 'protocolos', 'certificados', 'periodo'].includes(qual) ? '#' + qual : location.pathname + location.search); } catch (e) {}
+  try { history.replaceState(null, '', ['estoque', 'protocolo', 'protocolos', 'certificados'].includes(qual) ? '#' + qual : location.pathname + location.search); } catch (e) {}
 }
 
 function fecharModalEstoque(id){ document.getElementById(id).classList.remove('show'); }
@@ -2725,122 +2721,75 @@ async function pdfProtocolo(id){
 // que chegou. Dois critérios: "Data de recebimento da NF" (o campo que ele
 // preenche na baixa -- padrão) ou "Data do lançamento" (quando a baixa foi
 // gravada no sistema, caso tenha esquecido de preencher a data da NF).
-let PERIODO_ITENS = [];
-
 function hojeLocalISO(deslocDias = 0){
   const d = new Date(); d.setDate(d.getDate() + deslocDias);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-async function renderPeriodo(){
-  VISAO = 'periodo';
-  marcarAbaModulo('periodo');
-  if (floatScrollEl) floatScrollEl.classList.remove('show');
-  clearMsg();
-  document.getElementById('navBar').innerHTML = `<span class="nav-crumb active">Almoxarifado — Itens recebidos (baixados) no período</span>`;
-  document.getElementById('content').innerHTML = htmlPainelPeriodo();
-  await carregarPeriodo();
-}
-
-// painel (datas + resultado) usado na aba "Recebido no período" e na tela inicial
+// barra compacta (datas + botão do Excel) da tela inicial -- a lista em si NÃO
+// aparece na tela (pedido do Geziel: só no Excel, pra não poluir a home)
 function htmlPainelPeriodo(){
   const hoje = hojeLocalISO();
+  const estilo = 'padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px';
+  const rot = 'display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--text2)';
   return `
     <div class="search-row" style="flex-wrap:wrap;gap:10px;align-items:flex-end">
-      <label class="chk" style="display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--text2)">De
-        <input type="date" id="perDe" value="${hoje}" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px" onchange="if (document.getElementById('perAte').value < this.value) document.getElementById('perAte').value = this.value; carregarPeriodo()"></label>
-      <label class="chk" style="display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--text2)">Até
-        <input type="date" id="perAte" value="${hoje}" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px" onchange="if (this.value < document.getElementById('perDe').value) document.getElementById('perDe').value = this.value; carregarPeriodo()"></label>
-      <label class="chk" style="display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--text2)">Considerar
-        <select id="perCriterio" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px" onchange="carregarPeriodo()">
+      <label class="chk" style="${rot}">De
+        <input type="date" id="perDe" value="${hoje}" style="${estilo}" onchange="if (document.getElementById('perAte').value < this.value) document.getElementById('perAte').value = this.value"></label>
+      <label class="chk" style="${rot}">Até
+        <input type="date" id="perAte" value="${hoje}" style="${estilo}" onchange="if (this.value < document.getElementById('perDe').value) document.getElementById('perDe').value = this.value"></label>
+      <label class="chk" style="${rot}">Considerar
+        <select id="perCriterio" style="${estilo}">
           <option value="nf">Data de recebimento (NF)</option>
           <option value="lanc">Data do lançamento da baixa</option>
         </select></label>
       <span class="btn" onclick="periodoAtalho(0)">Hoje</span>
       <span class="btn" onclick="periodoAtalho(-1)">Ontem</span>
       <span class="btn" onclick="periodoAtalho(-6, true)">Últimos 7 dias</span>
-      <span class="btn btn-primary" onclick="carregarPeriodo()">Buscar</span>
-      <span class="btn" onclick="exportarPeriodoExcel()">📊 Exportar Excel</span>
+      <span class="btn btn-primary" id="btnPerExcel" onclick="exportarPeriodoExcel()">📊 Baixar Excel do período</span>
     </div>
-    <div class="prot-dica" style="margin:6px 0 10px">"Data de recebimento (NF)" é a data que o almoxarife preenche na baixa do item. Se algum item não aparecer, tente "Data do lançamento da baixa" (dia em que a baixa foi gravada).</div>
-    <div id="perResumo" style="margin:6px 0 10px;font-size:13px"></div>
-    <div id="perTabela"></div>`;
+    <div class="prot-dica" style="margin-top:6px">Gera uma planilha com tudo que teve baixa de recebimento no período. "Data de recebimento (NF)" é a data que o almoxarife preenche na baixa; se faltar algum item, use "Data do lançamento da baixa".</div>`;
 }
 
 function periodoAtalho(desloc, ateHoje){
   document.getElementById('perDe').value = hojeLocalISO(desloc);
   document.getElementById('perAte').value = ateHoje ? hojeLocalISO(0) : hojeLocalISO(desloc);
-  carregarPeriodo();
 }
 
-async function carregarPeriodo(){
-  const de = document.getElementById('perDe').value;
-  const ate = document.getElementById('perAte').value;
-  const crit = document.getElementById('perCriterio').value;
-  const resumo = document.getElementById('perResumo');
-  const tab = document.getElementById('perTabela');
-  if (!de || !ate){ resumo.textContent = 'Informe a data.'; tab.innerHTML = ''; return; }
-  resumo.textContent = 'Buscando...';
-  try {
-    let todos = [], desde = 0;
-    while (true){
-      let q = sb.from('almoxarifado_itens').select('*, pedidos(numero_pedido, cliente)').gt('quantidade_recebida', 0);
-      if (crit === 'nf'){
-        q = q.gte('data_recebimento_nf', de).lte('data_recebimento_nf', ate).order('data_recebimento_nf');
-      } else {
-        // dia local do usuário: de 00:00 do primeiro dia até 00:00 do dia seguinte ao último
-        const ini = new Date(`${de}T00:00:00`).toISOString();
-        const fim = new Date(new Date(`${ate}T00:00:00`).getTime() + 86400000).toISOString();
-        q = q.gte('updated_at', ini).lt('updated_at', fim).order('updated_at');
-      }
-      const { data, error } = await q.order('nf').order('sc').order('item_seq').range(desde, desde + 999);
-      if (error) throw error;
-      todos = todos.concat(data);
-      if (data.length < 1000) break;
-      desde += 1000;
+async function buscarItensPeriodo(de, ate, crit){
+  let todos = [], desde = 0;
+  while (true){
+    let q = sb.from('almoxarifado_itens').select('*, pedidos(numero_pedido, cliente)').gt('quantidade_recebida', 0);
+    if (crit === 'nf'){
+      q = q.gte('data_recebimento_nf', de).lte('data_recebimento_nf', ate).order('data_recebimento_nf');
+    } else {
+      // dia local do usuário: de 00:00 do primeiro dia até 00:00 do dia seguinte ao último
+      const ini = new Date(`${de}T00:00:00`).toISOString();
+      const fim = new Date(new Date(`${ate}T00:00:00`).getTime() + 86400000).toISOString();
+      q = q.gte('updated_at', ini).lt('updated_at', fim).order('updated_at');
     }
-    // o campo escolhido pode ter mudado enquanto buscava
-    if (de !== document.getElementById('perDe').value || ate !== document.getElementById('perAte').value) return;
-    PERIODO_ITENS = todos;
-    renderTabelaPeriodo(de, ate);
-  } catch (e) {
-    resumo.textContent = '';
-    showMsg('Erro ao buscar o período: ' + (e.message || e), false);
+    const { data, error } = await q.order('nf').order('sc').order('item_seq').range(desde, desde + 999);
+    if (error) throw error;
+    todos = todos.concat(data);
+    if (data.length < 1000) break;
+    desde += 1000;
   }
-}
-
-function renderTabelaPeriodo(de, ate){
-  const itens = PERIODO_ITENS;
-  const resumo = document.getElementById('perResumo');
-  const tab = document.getElementById('perTabela');
-  const periodo = de === ate ? fmtData(de) : `${fmtData(de)} a ${fmtData(ate)}`;
-  if (!itens.length){
-    resumo.innerHTML = `<b>Nenhum item</b> com baixa de recebimento em ${periodo}.`;
-    tab.innerHTML = '';
-    return;
-  }
-  const nfs = new Set(itens.map(i => i.nf).filter(Boolean));
-  const ocs = new Set(itens.map(i => i.oc).filter(Boolean));
-  const semNf = itens.filter(i => !i.nf).length;
-  resumo.innerHTML = `<b>${itens.length}</b> item(ns) recebido(s) em ${periodo} · <b>${nfs.size}</b> NF(s) · <b>${ocs.size}</b> O.C.(s)${semNf ? ` · <span style="color:var(--red)">${semNf} sem NF informada</span>` : ''}`;
-  tab.innerHTML = `
-    <div class="tbl-wrap" style="overflow-x:auto"><table class="dtbl">
-      <thead><tr><th>Data receb.</th><th>NF</th><th>O.C.</th><th>SC</th><th>Item</th><th>Pedido</th><th>Código</th><th>Descrição</th><th>Fornecedor</th><th class="r">Qtd. Solic.</th><th class="r">Qtd. Recebida</th><th>Status</th><th>Observação</th></tr></thead>
-      <tbody>${itens.map(it => `<tr${it.pausado ? ' style="opacity:.6"' : ''}>
-        <td>${fmtData(it.data_recebimento_nf) || '<span style="color:var(--text3)">—</span>'}</td>
-        <td>${esc(it.nf || '')}</td><td>${esc(it.oc || '')}</td><td>${it.sc}</td><td>${it.item_seq}</td>
-        <td>${esc(it.pedidos?.numero_pedido || it.pedido_bruto || '')}</td>
-        <td>${esc(it.codigo_produto || '')}</td><td>${esc(it.descricao || '')}</td><td>${esc(it.fornecedor || '')}</td>
-        <td class="r">${Number(it.quantidade_solicitada).toLocaleString('pt-BR')}</td>
-        <td class="r"><b>${Number(it.quantidade_recebida).toLocaleString('pt-BR')}</b></td>
-        <td>${badgeStatus(it.status_recebimento, it.pausado)}</td>
-        <td>${esc(it.observacao || '')}</td></tr>`).join('')}</tbody>
-    </table></div>`;
+  return todos;
 }
 
 async function exportarPeriodoExcel(){
-  const itens = PERIODO_ITENS;
-  if (!itens.length){ showMsg('Não há itens no período para exportar.', false); return; }
+  const de = document.getElementById('perDe').value, ate = document.getElementById('perAte').value;
+  const crit = document.getElementById('perCriterio').value;
+  if (!de || !ate){ showMsg('Informe as datas.', false); return; }
+  const btn = document.getElementById('btnPerExcel');
+  const rotulo = btn.textContent; btn.textContent = 'Buscando...'; btn.style.pointerEvents = 'none';
+  let itens;
+  try { itens = await buscarItensPeriodo(de, ate, crit); }
+  catch (e) { showMsg('Erro ao buscar o período: ' + (e.message || e), false); return; }
+  finally { btn.textContent = rotulo; btn.style.pointerEvents = ''; }
+  const periodo = de === ate ? fmtData(de) : `${fmtData(de)} a ${fmtData(ate)}`;
+  if (!itens.length){ showMsg(`Nenhum item com baixa de recebimento em ${periodo}.`, false); return; }
+  showMsg(`${itens.length} item(ns) recebido(s) em ${periodo} — planilha baixada.`, true);
   const dataExcel = s => { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
   const COLS = [
     { h: 'Data Receb. NF', w: 15, v: it => dataExcel(it.data_recebimento_nf), data: true },
@@ -2884,7 +2833,6 @@ async function exportarPeriodoExcel(){
   ws.views = [{ state: 'frozen', ySplit: 1 }];
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: COLS.length } };
   ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
-  const de = document.getElementById('perDe').value, ate = document.getElementById('perAte').value;
   const buffer = await wb.xlsx.writeBuffer();
   const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   const a = document.createElement('a');
