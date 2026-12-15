@@ -2685,7 +2685,7 @@ async function exportarCertsExcel(){
   const lista = certsFiltrados();
   if (!lista.length){ showMsg('Nenhum certificado nesse filtro para exportar.', false); return; }
   const soNum = v => { const t = String(v == null ? '' : v).trim(); return /^\d+$/.test(t) ? Number(t) : t; };
-  const numPedido = v => { const m = String(v || '').match(/\d+/); return m ? Number(m[0]) : ''; };
+  const numPedido = v => { const m = String(v || '').match(/\d+/); return m && Number(m[0]) > 0 ? Number(m[0]) : ''; };
   const quebras = v => String(v || '').split(/[\n;,]+/).map(s => s.trim()).filter(Boolean).join('\n');
 
   const porItem = new Map(), soltos = [];
@@ -2707,7 +2707,7 @@ async function exportarCertsExcel(){
     pedido: numPedido(c.pedido), sc: '', item: 0, oc: c.oc, desc: c.produto || '', pc: '', nf: c.nf, desenho: quebras(desenhosCert(c)),
     forn: c.usina && c.usina !== 'DESCONHECIDO' ? c.usina : '', cert: c.numero,
   }));
-  linhas.sort((a, b) => (Number(a.pedido) || 0) - (Number(b.pedido) || 0) || (Number(a.sc) || 0) - (Number(b.sc) || 0) || (a.item || 0) - (b.item || 0));
+  linhas.sort((a, b) => (Number(a.pedido) || 1e9) - (Number(b.pedido) || 1e9) || (Number(a.sc) || 0) - (Number(b.sc) || 0) || (a.item || 0) - (b.item || 0));
 
   const COLS = [
     { h: 'pedido', w: 9, v: l => l.pedido }, { h: 'SC', w: 9, v: l => soNum(l.sc) }, { h: 'OC', w: 9, v: l => soNum(l.oc) },
