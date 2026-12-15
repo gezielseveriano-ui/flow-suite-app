@@ -2047,9 +2047,32 @@ async function carregarCerts(){
     return;
   }
   CERTS = data || [];
+  await materiaisDoAlmox();
   await replicarCertIrmaos();
   await desenhosDoAlmox();
 }
+
+// Material de cada certificado = a descrição do item da O.C. que o almoxarife ligou ao nº do certificado
+// (Almoxarifado > Protocolos gerados > O.C. > "Nº do certificado deste material", sql/100).
+// Vale no lugar do material lido no PDF; sem ligação, continua o que o leitor achou.
+async function materiaisDoAlmox(){
+  CERTS.forEach(c => { c.material_almox = ''; c.material_almox_ref = ''; });
+  const por = {};
+  let de = 0;
+  while (true){
+    const { data, error } = await sb.from('certificados_mp_itens').select('certificado_id, almoxarifado_itens(descricao, oc, sc, item_seq)').range(de, de + 999);
+    if (error) return;                       // tabela ainda não criada (sql/100): segue só com o que o PDF trouxe
+    (data || []).forEach(x => { const i = x.almoxarifado_itens; if (i && i.descricao) (por[x.certificado_id] = por[x.certificado_id] || []).push(i); });
+    if (!data || data.length < 1000) break;
+    de += 1000;
+  }
+  CERTS.forEach(c => {
+    const itens = por[c.id] || [];
+    c.material_almox = [...new Set(itens.map(i => String(i.descricao).trim()))].join(' | ');
+    c.material_almox_ref = itens.map(i => `O.C. ${i.oc || '—'} · SC ${i.sc} item ${i.item_seq}`).join(' | ');
+  });
+}
+const materialCert = c => c.material_almox || c.produto || '';
 
 // Um certificado para várias NFs/O.C.s: o almoxarife lança o MESMO nº em cada linha e o PDF só é lido uma vez.
 // Aqui as linhas com o mesmo nº (ainda sem PDF) recebem os dados da linha já lida (usina, material, data, PDF...),
@@ -2141,7 +2164,7 @@ function certsFiltrados(){
       if (iso !== CERT_FILTRO.lidoEm) return false;
     }
     if (!q) return true;
-    return [c.numero, c.oc, c.nf, c.pedido, c.fornecedor, c.usina, c.produto, c.norma, c.bitola, c.corrida, desenhosCert(c)]
+    return [c.numero, c.oc, c.nf, c.pedido, c.fornecedor, c.usina, c.produto, c.material_almox, c.norma, c.bitola, c.corrida, desenhosCert(c)]
       .some(v => String(v || '').toLowerCase().includes(q));
   });
 }
@@ -2197,7 +2220,9 @@ function renderTabelaRastreab(){
       return `<tr class="${c.protocolo_item_id ? '' : 'rt-solto'}" ${c.protocolo_item_id ? '' : 'title="Lido do PDF, mas o almoxarife ainda não lançou este nº em nenhuma NF"'}>
       <td>${esc(c.pedido || '—')}</td><td>${esc(c.oc || '—')}</td><td>${esc(c.nf || '—')}</td><td>${esc(c.fornecedor || '—')}</td>
       <td><b>${esc(c.numero)}</b></td>
-      ${cel(c, 'usina')}${cel(c, 'produto')}${cel(c, 'bitola')}${cel(c, 'norma')}${cel(c, 'corrida')}
+      ${cel(c, 'usina')}${c.material_almox
+        ? `<td style="color:#1D4ED8;font-weight:500;min-width:220px;white-space:normal" title="Material do Almoxarifado (${esc(c.material_almox_ref)})${c.produto ? ' — lido no PDF: ' + esc(c.produto) : ''}">${esc(c.material_almox)}</td>`
+        : cel(c, 'produto')}${cel(c, 'bitola')}${cel(c, 'norma')}${cel(c, 'corrida')}
       <td>${c.data_cert ? new Date(c.data_cert + 'T00:00:00').toLocaleDateString('pt-BR') : '—'}</td>
       ${ed
         ? `<td><input value="${esc(desenhosCert(c))}" placeholder="T-0000-1, ..." ${!(c.desenhos || '').trim() && c.desenhos_auto ? 'style="font-style:italic" title="Vindo do Almoxarifado (mesma O.C.). Se editar, passa a valer o que você digitar: ' + esc(c.desenhos_auto) + '"' : `title="${esc(desenhosCert(c))}"`} onchange="salvarCampoCert(${c.id}, 'desenhos', this.value)"></td>`
@@ -2651,7 +2676,7 @@ async function abrirPdfCert(id){
 
 function exportarCertsCsv(){
   const cab = ['Pedido', 'O.C.', 'NF', 'Fornecedor', 'Nº certificado', 'Usina', 'Material', 'Bitola', 'Norma', 'Corrida', 'Data cert.', 'Desenhos', 'Leitura', 'Lido em', 'Ultrassom'];
-  const lin = certsFiltrados().map(c => [c.pedido, c.oc, c.nf, c.fornecedor, c.numero, c.usina, c.produto, c.bitola, c.norma, c.corrida, c.data_cert, desenhosCert(c), (CERT_LEIT[c.leitura_status] || [])[1], c.lido_em ? new Date(c.lido_em).toLocaleDateString('pt-BR') : '', statusUltrassom(c).txt || '']);
+  const lin = certsFiltrados().map(c => [c.pedido, c.oc, c.nf, c.fornecedor, c.numero, c.usina, materialCert(c), c.bitola, c.norma, c.corrida, c.data_cert, desenhosCert(c), (CERT_LEIT[c.leitura_status] || [])[1], c.lido_em ? new Date(c.lido_em).toLocaleDateString('pt-BR') : '', statusUltrassom(c).txt || '']);
   const csv = [cab, ...lin].map(r => r.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(';')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
