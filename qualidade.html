@@ -13,6 +13,7 @@
 <title>Flow Suite — Qualidade</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 :root{
   --navy:#0b1e33; --navy2:#102A43; --navy3:#173a5e;
@@ -2060,7 +2061,7 @@ async function materiaisDoAlmox(){
   const por = {};
   let de = 0;
   while (true){
-    const { data, error } = await sb.from('certificados_mp_itens').select('certificado_id, almoxarifado_itens(descricao, oc, sc, item_seq)').range(de, de + 999);
+    const { data, error } = await sb.from('certificados_mp_itens').select('certificado_id, almoxarifado_itens(id, descricao, oc, sc, item_seq, pc, nf, desenho, pedido_bruto, pedidos(numero_pedido))').range(de, de + 999);
     if (error) return;                       // tabela ainda não criada (sql/100): segue só com o que o PDF trouxe
     (data || []).forEach(x => { const i = x.almoxarifado_itens; if (i && i.descricao) (por[x.certificado_id] = por[x.certificado_id] || []).push(i); });
     if (!data || data.length < 1000) break;
@@ -2068,7 +2069,8 @@ async function materiaisDoAlmox(){
   }
   CERTS.forEach(c => {
     const itens = por[c.id] || [];
-    c.material_almox = [...new Set(itens.map(i => String(i.descricao).trim()))].join(' | ');
+    c.itens_almox = itens;
+    c.material_almox =[...new Set(itens.map(i => String(i.descricao).trim()))].join(' | ');
     c.material_almox_ref = itens.map(i => `O.C. ${i.oc || '—'} · SC ${i.sc} item ${i.item_seq}`).join(' | ');
   });
 }
@@ -2195,7 +2197,7 @@ function renderRastreab(){
       <button class="btn so-editor" onclick="organizarPastasCert()" ${CERT_SERVICO_ON ? '' : 'disabled'} title="Cria as pastas de cada pedido em CERTIFICADOS DE TODOS OS PEDIDOS (CAP I a VII) e põe cada PDF lido na pasta do item">🗂 Organizar pastas</button>
       <button class="btn so-editor" onclick="anexarUltrassonsManual()" ${CERT_SERVICO_ON ? '' : 'disabled'} title="Acha pela corrida o certificado de cada relatório de ultrassom avulso e junta no mesmo PDF (primeiro o certificado, depois o relatório)">🔗 Anexar ultrassom</button>
       <button class="btn so-editor" onclick="enviarTodosDatabook()" ${CERT_SERVICO_ON ? '' : 'disabled'} title="Copia para a pasta do Databook todos os certificados lidos, com item escolhido, dos pedidos que têm Databook aberto">📘 Enviar ao Databook</button>
-      <button class="btn" onclick="exportarCertsCsv()">⬇ Exportar CSV</button>
+      <button class="btn" onclick="exportarCertsExcel()" title="Planilha no modelo de controle de certificados: uma linha por material, com o nº do certificado. Respeita os filtros da tela">⬇ Exportar Excel</button>
       <input type="file" id="rtArquivo" accept="application/pdf,.pdf" multiple style="display:none" onchange="lerPdfsCert(this)">
     </div>
     <div id="rtTabela"></div>`;
@@ -2674,13 +2676,79 @@ async function abrirPdfCert(id){
   } catch (e){ showMsg('Não consegui abrir o PDF: ' + e.message, false); }
 }
 
-function exportarCertsCsv(){
-  const cab = ['Pedido', 'O.C.', 'NF', 'Fornecedor', 'Nº certificado', 'Usina', 'Material', 'Bitola', 'Norma', 'Corrida', 'Data cert.', 'Desenhos', 'Leitura', 'Lido em', 'Ultrassom'];
-  const lin = certsFiltrados().map(c => [c.pedido, c.oc, c.nf, c.fornecedor, c.numero, c.usina, materialCert(c), c.bitola, c.norma, c.corrida, c.data_cert, desenhosCert(c), (CERT_LEIT[c.leitura_status] || [])[1], c.lido_em ? new Date(c.lido_em).toLocaleDateString('pt-BR') : '', statusUltrassom(c).txt || '']);
-  const csv = [cab, ...lin].map(r => r.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(';')).join('\r\n');
+// Excel no modelo da planilha de controle de certificados (pedido, SC, O.C., descrição, UM, NF, desenho,
+// fornecedor, nº do certificado): uma linha por MATERIAL (item da O.C.), com os certificados dele.
+// Fornecedor = a usina que emitiu o certificado (lida do PDF). Certificado que ainda não foi ligado a
+// um material entra em linha própria, para nada ficar de fora. Respeita os filtros da tela.
+async function exportarCertsExcel(){
+  if (typeof ExcelJS === 'undefined'){ showMsg('A biblioteca do Excel não carregou — recarregue a página (Ctrl+Shift+R) e tente de novo.', false); return; }
+  const lista = certsFiltrados();
+  if (!lista.length){ showMsg('Nenhum certificado nesse filtro para exportar.', false); return; }
+  const soNum = v => { const t = String(v == null ? '' : v).trim(); return /^\d+$/.test(t) ? Number(t) : t; };
+  const numPedido = v => { const m = String(v || '').match(/\d+/); return m ? Number(m[0]) : ''; };
+  const quebras = v => String(v || '').split(/[\n;,]+/).map(s => s.trim()).filter(Boolean).join('\n');
+
+  const porItem = new Map(), soltos = [];
+  lista.forEach(c => {
+    const itens = c.itens_almox || [];
+    if (!itens.length){ soltos.push(c); return; }
+    itens.forEach(i => {
+      if (!porItem.has(i.id)) porItem.set(i.id, { i, certs: [], usinas: [] });
+      const g = porItem.get(i.id);
+      if (!g.certs.includes(c.numero)) g.certs.push(c.numero);
+      if (c.usina && c.usina !== 'DESCONHECIDO' && !g.usinas.includes(c.usina)) g.usinas.push(c.usina);
+    });
+  });
+  const linhas = [...porItem.values()].map(g => ({
+    pedido: numPedido(g.i.pedidos?.numero_pedido || g.i.pedido_bruto), sc: g.i.sc, item: g.i.item_seq, oc: g.i.oc, desc: g.i.descricao,
+    pc: g.i.pc, nf: g.i.nf, desenho: quebras(g.i.desenho), forn: g.usinas.join(' / '), cert: g.certs.join('\n'),
+  }));
+  soltos.forEach(c => linhas.push({
+    pedido: numPedido(c.pedido), sc: '', item: 0, oc: c.oc, desc: c.produto || '', pc: '', nf: c.nf, desenho: quebras(desenhosCert(c)),
+    forn: c.usina && c.usina !== 'DESCONHECIDO' ? c.usina : '', cert: c.numero,
+  }));
+  linhas.sort((a, b) => (Number(a.pedido) || 0) - (Number(b.pedido) || 0) || (Number(a.sc) || 0) - (Number(b.sc) || 0) || (a.item || 0) - (b.item || 0));
+
+  const COLS = [
+    { h: 'pedido', w: 9, v: l => l.pedido }, { h: 'SC', w: 9, v: l => soNum(l.sc) }, { h: 'OC', w: 9, v: l => soNum(l.oc) },
+    { h: 'Descrição', w: 62, v: l => l.desc || '', esq: true }, { h: 'PCd.', w: 8, v: l => l.pc || '' },
+    { h: 'NF', w: 12, v: l => soNum(l.nf) }, { h: 'DESENHO', w: 30, v: l => l.desenho }, { h: 'FORNECEDOR', w: 18, v: l => l.forn },
+    { h: 'Nº CERTIFICADO', w: 26, v: l => l.cert },
+  ];
+  const fino = { style: 'thin', color: { argb: 'FF000000' } };
+  const borda = { top: fino, left: fino, bottom: fino, right: fino };
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Certificados');
+  ws.columns = COLS.map(c => ({ width: c.w }));
+  const cab = ws.addRow(COLS.map(c => c.h));
+  cab.height = 24;
+  cab.eachCell(cell => {
+    cell.font = { name: 'Calibri', size: 11, bold: true };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE4D6' } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    cell.border = borda;
+  });
+  linhas.forEach(l => {
+    const r = ws.addRow(COLS.map(c => c.v(l)));
+    COLS.forEach((c, i) => {
+      const cell = r.getCell(i + 1);
+      cell.font = { name: 'Calibri', size: 11 };
+      cell.border = borda;
+      cell.alignment = { vertical: 'middle', horizontal: c.esq ? 'left' : 'center', wrapText: true };
+      if (typeof cell.value === 'number') cell.numFmt = '0';
+    });
+  });
+  ws.views = [{ state: 'frozen', ySplit: 1 }];
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: COLS.length } };
+  ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  const buffer = await wb.xlsx.writeBuffer();
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = 'rastreabilidade-certificados.csv'; a.click(); URL.revokeObjectURL(a.href);
+  a.href = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  a.download = `Rastreabilidade_certificados_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  const nLig = porItem.size;
+  showMsg(`Excel gerado: ${linhas.length} linha(s) — ${nLig} material(is) com certificado ligado${soltos.length ? ` e ${soltos.length} certificado(s) ainda sem material ligado` : ''}.`, true);
 }
 
 async function servicoDatabook(rota, corpo){
