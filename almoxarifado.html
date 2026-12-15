@@ -2497,28 +2497,93 @@ function abrirDetalheProtocolo(id){
 // clicou na O.C. dentro do protocolo: abre embaixo os itens dela (pra achar o certificado
 // pela descrição). Só na tela -- o PDF do protocolo continua igual.
 const CACHE_ITENS_OC = {};
+let CERT_ITEM_ON = false;   // tabela certificados_mp_itens existe (sql/100)? liga cada certificado ao material
+const linhaProtPorId = id => { for (const p of PROT_LISTA){ const l = (p.protocolos_nf_itens || []).find(x => x.id === id); if (l) return { p, l }; } return {}; };
+
 async function toggleItensOcProt(linhaId){
   const tr = document.getElementById('ocItens' + linhaId);
   const seta = document.getElementById('ocSeta' + linhaId);
   if (tr.style.display !== 'none'){ tr.style.display = 'none'; if (seta) seta.textContent = '▸'; return; }
   tr.style.display = ''; if (seta) seta.textContent = '▾';
+  await renderItensOcProt(linhaId);
+}
+
+async function renderItensOcProt(linhaId){
+  const tr = document.getElementById('ocItens' + linhaId);
   const td = tr.firstElementChild, oc = td.dataset.oc, nf = td.dataset.nf;
   td.innerHTML = '<span class="prot-dica">Carregando itens da O.C. ' + esc(oc) + '...</span>';
   try {
     if (!CACHE_ITENS_OC[oc]){
-      const { data, error } = await sb.from('almoxarifado_itens').select('sc, item_seq, codigo_produto, descricao, quantidade_solicitada, quantidade_recebida, nf, pedido_bruto, pedidos(numero_pedido)').eq('oc', oc).order('sc').order('item_seq');
+      const { data, error } = await sb.from('almoxarifado_itens').select('id, sc, item_seq, codigo_produto, descricao, quantidade_solicitada, quantidade_recebida, nf, pedido_bruto, pedidos(numero_pedido)').eq('oc', oc).order('sc').order('item_seq');
       if (error) throw error;
       CACHE_ITENS_OC[oc] = data || [];
     }
     const its = CACHE_ITENS_OC[oc];
+    const { l } = linhaProtPorId(linhaId);
+    const certs = (l && l.certificados_mp) || [];
+    // certificado ligado a cada material (sql/100); sem a tabela, a lista segue sem a coluna
+    const links = {};
+    CERT_ITEM_ON = false;
+    if (CERT_MP_ON && its.length){
+      const r = await sb.from('certificados_mp_itens').select('id, certificado_id, almox_item_id').in('almox_item_id', its.map(i => i.id));
+      if (!r.error){ CERT_ITEM_ON = true; (r.data || []).forEach(x => (links[x.almox_item_id] = links[x.almox_item_id] || []).push(x)); }
+    }
+    const daNf = i => i.nf && String(i.nf).trim() === String(nf).trim();
+    const celCert = i => {
+      if (!daNf(i)) return '<td><span class="prot-dica">—</span></td>';
+      const chips = (links[i.id] || []).map(k => {
+        const c = certs.find(x => x.id === k.certificado_id);
+        return c ? `<span class="cert-chip ${esc(c.leitura_status)}">${esc(c.numero)}${PODE_CERT ? ` <a onclick="desvincularCertItem(${linhaId}, ${k.id})" title="Tirar este certificado do material">✕</a>` : ''}</span>` : '';
+      }).join('');
+      const entrada = PODE_CERT ? `<input class="edit-input txt" list="dlCert${linhaId}" id="certItem${i.id}" placeholder="+ nº do certificado deste material" style="min-width:190px" onchange="vincularCertItem(${linhaId}, ${i.id})">` : '';
+      return `<td style="white-space:nowrap">${chips}${entrada}</td>`;
+    };
     td.innerHTML = its.length ? `
-      <table class="dtbl" style="margin:0"><thead><tr><th>SC</th><th>Item</th><th>Código</th><th>Descrição</th><th class="r">Qtd. solic.</th><th class="r">Qtd. receb.</th><th>NF</th></tr></thead>
-      <tbody>${its.map(i => `<tr${i.nf && String(i.nf).trim() === String(nf).trim() ? ' style="font-weight:600"' : ''}><td>${i.sc}</td><td>${i.item_seq}</td><td>${esc(i.codigo_produto || '')}</td><td>${esc(i.descricao || '')}</td><td class="r">${Number(i.quantidade_solicitada).toLocaleString('pt-BR')}</td><td class="r">${Number(i.quantidade_recebida).toLocaleString('pt-BR')}</td><td>${esc(i.nf || '')}</td></tr>`).join('')}</tbody></table>
-      <div class="prot-dica" style="margin-top:4px">Itens da O.C. ${esc(oc)} (em negrito, os recebidos nesta NF ${esc(nf)}).</div>`
+      <table class="dtbl" style="margin:0"><thead><tr><th>SC</th><th>Item</th><th>Código</th><th>Descrição</th><th class="r">Qtd. solic.</th><th class="r">Qtd. receb.</th><th>NF</th>${CERT_ITEM_ON ? '<th title="Nº do certificado referente a este material">Nº do certificado deste material</th>' : ''}</tr></thead>
+      <tbody>${its.map(i => `<tr${daNf(i) ? ' style="font-weight:600"' : ''}><td>${i.sc}</td><td>${i.item_seq}</td><td>${esc(i.codigo_produto || '')}</td><td>${esc(i.descricao || '')}</td><td class="r">${Number(i.quantidade_solicitada).toLocaleString('pt-BR')}</td><td class="r">${Number(i.quantidade_recebida).toLocaleString('pt-BR')}</td><td>${esc(i.nf || '')}</td>${CERT_ITEM_ON ? celCert(i) : ''}</tr>`).join('')}</tbody></table>
+      <datalist id="dlCert${linhaId}">${certs.map(c => `<option value="${esc(c.numero)}">`).join('')}</datalist>
+      <div class="prot-dica" style="margin-top:4px">Itens da O.C. ${esc(oc)} (em negrito, os recebidos nesta NF ${esc(nf)}).${CERT_ITEM_ON ? ' Digite em cada material o nº do certificado dele — pode escolher um dos já lançados na NF ou digitar um novo.' : (CERT_MP_ON ? ' Para ligar o certificado a cada material falta rodar o sql/100 no Supabase.' : '')}</div>`
       : `<span class="prot-dica">Nenhum item encontrado para a O.C. ${esc(oc)} (NF lançada à mão?).</span>`;
   } catch (err){
     td.innerHTML = '<span class="prot-dica">Erro ao buscar os itens: ' + esc(err.message) + '</span>';
   }
+}
+
+// digitou o nº do certificado na linha de um material: usa o certificado da NF (ou cria, se for novo) e liga ao material
+async function vincularCertItem(linhaId, itemId){
+  const el = document.getElementById('certItem' + itemId);
+  const nums = numerosCertificado(el && el.value);
+  if (!nums.length) return;
+  const { p, l } = linhaProtPorId(linhaId);
+  if (!l) return;
+  if (!l.certificados_mp) l.certificados_mp = [];
+  try {
+    let ligados = 0, jaTinha = 0, novos = 0;
+    for (const num of nums){
+      const igual = c => String(c.numero).trim().toLowerCase() === num.toLowerCase();
+      let cert = l.certificados_mp.find(igual);
+      if (!cert){
+        await gravarCertificadosLinha(l, [num]);
+        cert = l.certificados_mp.find(igual);
+        if (!cert) throw new Error('não consegui lançar o certificado ' + num);
+        novos++;
+      }
+      const r = await sb.from('certificados_mp_itens').insert({ certificado_id: cert.id, almox_item_id: itemId });
+      if (r.error){ if (/duplicate|unique/i.test(r.error.message)) jaTinha++; else throw r.error; }
+      else ligados++;
+    }
+    if (novos){ renderDetalheProtocolo(p.id); await toggleItensOcProt(linhaId); }
+    else await renderItensOcProt(linhaId);
+    showMsg(ligados ? `${ligados} certificado(s) ligado(s) ao material.${jaTinha ? ' ' + jaTinha + ' já estava(m) ligado(s).' : ''}` : 'Esse certificado já estava ligado a este material.', !!ligados);
+  } catch (e){ showMsg('Erro ao ligar o certificado ao material: ' + e.message, false); }
+}
+
+async function desvincularCertItem(linhaId, linkId){
+  if (!confirm('Tirar este certificado do material? (ele continua lançado na NF)')) return;
+  const { error } = await sb.from('certificados_mp_itens').delete().eq('id', linkId);
+  if (error){ showMsg('Erro ao tirar o certificado do material: ' + error.message, false); return; }
+  await renderItensOcProt(linhaId);
+  showMsg('Certificado tirado do material.', true);
 }
 
 function renderDetalheProtocolo(id){
