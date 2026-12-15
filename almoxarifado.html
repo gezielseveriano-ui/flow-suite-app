@@ -619,7 +619,12 @@ async function renderHome(){
       <span class="btn btn-primary" onclick="buscarPorScOuOc()">Buscar</span>
       <span class="btn" id="btnArqAlmox" onclick="alternarArquivadosAlmox()" style="margin-left:auto">🗄 Pedidos arquivados</span>
     </div>
+    <div class="painel-periodo" style="margin:14px 0 18px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--bg2)">
+      <div style="font-weight:600;margin-bottom:8px">📅 Itens recebidos (baixados) no período</div>
+      ${htmlPainelPeriodo()}
+    </div>
     <div class="cards-pedidos" id="cardsPedidos"><div class="empty">Carregando pedidos...</div></div>`;
+  carregarPeriodo();
 
   let leves;
   try { leves = await buscarContagemPorPedido(); }
@@ -2731,8 +2736,14 @@ async function renderPeriodo(){
   if (floatScrollEl) floatScrollEl.classList.remove('show');
   clearMsg();
   document.getElementById('navBar').innerHTML = `<span class="nav-crumb active">Almoxarifado — Itens recebidos (baixados) no período</span>`;
+  document.getElementById('content').innerHTML = htmlPainelPeriodo();
+  await carregarPeriodo();
+}
+
+// painel (datas + resultado) usado na aba "Recebido no período" e na tela inicial
+function htmlPainelPeriodo(){
   const hoje = hojeLocalISO();
-  document.getElementById('content').innerHTML = `
+  return `
     <div class="search-row" style="flex-wrap:wrap;gap:10px;align-items:flex-end">
       <label class="chk" style="display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--text2)">De
         <input type="date" id="perDe" value="${hoje}" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px" onchange="if (document.getElementById('perAte').value < this.value) document.getElementById('perAte').value = this.value; carregarPeriodo()"></label>
@@ -2752,7 +2763,6 @@ async function renderPeriodo(){
     <div class="prot-dica" style="margin:6px 0 10px">"Data de recebimento (NF)" é a data que o almoxarife preenche na baixa do item. Se algum item não aparecer, tente "Data do lançamento da baixa" (dia em que a baixa foi gravada).</div>
     <div id="perResumo" style="margin:6px 0 10px;font-size:13px"></div>
     <div id="perTabela"></div>`;
-  await carregarPeriodo();
 }
 
 function periodoAtalho(desloc, ateHoje){
