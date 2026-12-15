@@ -116,6 +116,9 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
 .dtbl tbody td{padding:7px 10px;vertical-align:middle;white-space:nowrap}
 .dtbl tbody tr.row-total td{background:var(--green-dim)}
 .dtbl tbody tr.row-total td:first-child{box-shadow:inset 4px 0 0 var(--green)}
+.dtbl tbody tr.row-incompleta td{background:#FEE2E2}
+.dtbl tbody tr.row-incompleta td:first-child{box-shadow:inset 4px 0 0 var(--red)}
+.edit-input.campo-falta{border-color:var(--red);box-shadow:0 0 0 2px rgba(220,38,38,.25)}
 .dtbl tbody tr.row-pausado td{background:#EDE9FE;color:#6D28D9}
 .dtbl tbody tr.row-pausado td:first-child{box-shadow:inset 4px 0 0 #7C3AED}
 .dtbl tbody tr.row-pausado .desc-cell{color:#6D28D9;text-decoration:line-through}
@@ -963,7 +966,36 @@ async function aplicarLote(){
   const { itens, tipo } = linhasAlvoLote();
   if (!itens.length){ showMsg('Marque na tabela (caixinha da esquerda) os itens que vão receber o lançamento.', false); return; }
   const oque = [nf && `NF ${nf}`, data && `data ${data.split('-').reverse().join('/')}`, qtdTotal && 'qtd. recebida = solicitada'].filter(Boolean).join(', ');
-  if (!confirm(`Aplicar ${oque} em ${itens.length} item(ns) ${tipo}?`)) return;
+
+  // REGRAS DO LOTE: só nos marcados; todo item precisa terminar com quantidade
+  // recebida > 0, NF e data de recebimento (nada de data em item não recebido).
+  const resultado = it => ({
+    qtd: qtdTotal ? Number(it.quantidade_solicitada) : (parseFloat(document.getElementById(`qtd-${it.id}`).value) || 0),
+    nf: nf || document.getElementById(`nf-${it.id}`).value.trim(),
+    data: data || document.getElementById(`dataNf-${it.id}`).value,
+  });
+  const semQtd = itens.filter(it => resultado(it).qtd <= 0).length;
+  const semNfOuData = itens.filter(it => { const r = resultado(it); return r.qtd > 0 && (!r.nf || !r.data); }).length;
+  if (semQtd){
+    showMsg(`⚠ NADA FOI GRAVADO — ${semQtd} dos ${itens.length} itens marcados estão sem quantidade recebida. Marque "Qtd. recebida = Qtd. solicitada" ou digite a quantidade antes de aplicar.`, false);
+    return;
+  }
+  if (semNfOuData){
+    showMsg(`⚠ NADA FOI GRAVADO — ${semNfOuData} dos ${itens.length} itens marcados ficariam sem NF ou sem data de recebimento. Preencha a NF e a data do lote.`, false);
+    return;
+  }
+
+  const aviso = `⚠⚠ ATENÇÃO — LANÇAMENTO EM LOTE ⚠⚠\n\n`
+    + `Você vai gravar no sistema:  ${oque}\n`
+    + `em  ${itens.length} ITEM(NS) MARCADO(S).\n\n`
+    + `• Isso altera os itens de verdade e NÃO tem desfazer.\n`
+    + `• Confira se TODOS os itens marcados são desta NF.\n\n`
+    + `Deseja continuar?`;
+  if (!confirm(aviso)) return;
+  if (itens.length >= 10){
+    const resp = prompt(`Muitos itens de uma vez!\n\nPara confirmar, digite a quantidade de itens marcados (${itens.length}):`);
+    if (String(resp || '').trim() !== String(itens.length)){ showMsg('Lançamento em lote cancelado — a quantidade digitada não confere. Nada foi gravado.', false); return; }
+  }
 
   const btn = document.getElementById('btnLote');
   btn.style.pointerEvents = 'none'; btn.style.opacity = '.6';
@@ -1210,6 +1242,19 @@ async function salvarRecebimento(id, { silencioso = false } = {}){
   const obs = document.getElementById(`obs-${id}`).value;
   const dataNf = document.getElementById(`dataNf-${id}`).value || null;
   if (isNaN(qtd) || qtd < 0){ if (!silencioso) showMsg('Quantidade recebida inválida.', false); return; }
+
+  // REGRA: item com baixa (qtd. recebida > 0) só grava com NF e data de recebimento.
+  // Sem isso a linha fica destacada em vermelho, NÃO salva e continua "não salva".
+  const linhaEl = document.getElementById(`row-${id}`);
+  const faltam = qtd > 0 ? [!nf.trim() && 'NF', !dataNf && 'data de recebimento'].filter(Boolean) : [];
+  if (linhaEl) linhaEl.classList.toggle('row-incompleta', faltam.length > 0);
+  document.getElementById(`nf-${id}`).classList.toggle('campo-falta', faltam.includes('NF'));
+  document.getElementById(`dataNf-${id}`).classList.toggle('campo-falta', faltam.includes('data de recebimento'));
+  if (faltam.length){
+    const it = TODOS_ITENS.find(x => x.id === id);
+    showMsg(`⚠ NÃO SALVO — falta ${faltam.join(' e ')}${it ? ` (SC ${it.sc}, item ${it.item_seq})` : ''}. Toda baixa precisa de NF e data de recebimento.`, false);
+    return;
+  }
 
   const { error } = await sb.rpc('editar_recebimento_almoxarifado', {
     p_id: id, p_quantidade_recebida: qtd, p_nf: nf, p_observacao: obs, p_data_recebimento_nf: dataNf,
