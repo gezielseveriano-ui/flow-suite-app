@@ -2591,19 +2591,19 @@ function renderDetalheProtocolo(id){
   const ls = ordenarLinhasProt(p.protocolos_nf_itens || []);
   document.getElementById('protDetTd' + id).innerHTML = `
     <table class="dtbl">
-      <thead><tr><th>NF</th><th>O.C.</th><th>Fornecedor</th><th>Data</th><th>Pedido</th><th>Certificado</th>${CERT_MP_ON ? '<th title="Número(s) do certificado de matéria-prima desta NF">Nº do certificado</th>' : ''}<th class="so-prot"></th></tr></thead>
+      <thead><tr><th>NF</th><th>O.C.</th><th>Fornecedor</th><th>Data</th><th>Pedido</th><th>Certificado</th>${CERT_MP_ON ? '<th title="Certificados desta NF. Para lançar um novo, clique na O.C. e digite na linha do material">Nº do certificado (lançar na O.C., em cada material)</th>' : ''}<th class="so-prot"></th></tr></thead>
       <tbody>${ls.map(l => `
         <tr><td>${esc(l.nf)}</td><td>${l.oc ? `<a href="#" class="oc-link" title="Ver os itens desta O.C." onclick="event.preventDefault();toggleItensOcProt(${l.id})">${esc(l.oc)} <span id="ocSeta${l.id}">▸</span></a>` : '—'}</td><td>${esc(l.fornecedor || '—')}</td><td>${fmtData(l.data_nf) || '—'}</td><td>${esc(l.pedido || '—')}</td>
           <td>${PODE_CERT
             ? `<select class="cert" onchange="mudarCertificadoProt(${p.id}, ${l.id}, this)">${Object.entries(LABEL_CERT).map(([v, t]) => `<option value="${v}" ${l.certificado === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`
             : LABEL_CERT[l.certificado]}</td>
-          ${CERT_MP_ON ? `<td>${(l.certificados_mp || []).map(c => `<span class="cert-chip ${esc(c.leitura_status)}" title="${c.leitura_status === 'lido' ? 'Certificado lido pela Qualidade' : c.leitura_status === 'conferir' ? 'Leitura precisa de conferência' : 'Ainda não lido pela Qualidade'}">${esc(c.numero)}${PODE_CERT ? ` <a onclick="removerCertProt(${p.id}, ${l.id}, ${c.id})" title="Tirar este certificado">✕</a>` : ''}</span>`).join('')}${PODE_CERT ? `<input class="edit-input txt" id="certNovo${l.id}" placeholder="+ nº do certificado" onchange="adicionarCertProt(${p.id}, ${l.id})">` : ''}</td>` : ''}
+          ${CERT_MP_ON ? `<td>${(l.certificados_mp || []).map(c => `<span class="cert-chip ${esc(c.leitura_status)}" title="${c.leitura_status === 'lido' ? 'Certificado lido pela Qualidade' : c.leitura_status === 'conferir' ? 'Leitura precisa de conferência' : 'Ainda não lido pela Qualidade'}">${esc(c.numero)}${PODE_CERT ? ` <a onclick="removerCertProt(${p.id}, ${l.id}, ${c.id})" title="Tirar este certificado">✕</a>` : ''}</span>`).join('')}</td>` : ''}
           <td class="so-prot"><span class="btn" onclick="removerLinhaProt(${p.id}, ${l.id})" title="Tirar esta NF do protocolo">✕</span></td></tr>
         <tr id="ocItens${l.id}" style="display:none"><td colspan="8" style="background:var(--bg3);padding:8px 14px" data-oc="${esc(l.oc || '')}" data-nf="${esc(l.nf)}"></td></tr>`).join('')}</tbody>
       ${PODE_CERT ? `<tfoot>${linhaFormNfManual('protNova' + p.id, `adicionarNfManualProt(${p.id})`, CERT_MP_ON)}</tfoot>` : ''}
     </table>
     <div class="so-prot" style="margin-top:8px;display:flex;justify-content:space-between;align-items:center">
-      <span class="prot-dica">Use a última linha para lançar à mão uma NF fora da lista de compras (manutenção, serviço etc.).</span>
+      <span class="prot-dica">Use a última linha para lançar à mão uma NF fora da lista de compras (manutenção, serviço etc.). O nº do certificado se lança clicando na O.C. e digitando na linha de cada material.</span>
       <span class="btn btn-baixa" onclick="excluirProtocolo(${p.id})">Excluir protocolo</span>
     </div>`;
 }
@@ -2661,20 +2661,6 @@ async function gravarCertificadosLinha(linha, numeros){
     }
   }
   return { ok, dup };
-}
-
-async function adicionarCertProt(protId, linhaId){
-  const el = document.getElementById('certNovo' + linhaId);
-  const nums = numerosCertificado(el?.value);
-  if (!nums.length) return;
-  const p = PROT_LISTA.find(x => x.id === protId);
-  const l = p.protocolos_nf_itens.find(x => x.id === linhaId);
-  if (!l.certificados_mp) l.certificados_mp = [];
-  try {
-    const { ok, dup } = await gravarCertificadosLinha(l, nums);
-    renderDetalheProtocolo(protId);
-    showMsg(dup ? `${ok} certificado(s) lançado(s); ${dup} já estava(m) lançado(s) nesta NF.` : `${ok} certificado(s) lançado(s) na NF ${l.nf}.`, true);
-  } catch (e){ showMsg('Erro ao lançar certificado: ' + e.message, false); }
 }
 
 async function removerCertProt(protId, linhaId, certId){
