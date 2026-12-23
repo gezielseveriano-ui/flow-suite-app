@@ -881,7 +881,11 @@ async function renderItensGerados(){
           <td>${esc(it.descricao)}</td>
           <td>${esc(it.tag)}</td>
           <td>${esc(it.remessa || '—')}</td>
-          <td>${esc(it.produto)}</td>
+          <td>
+            <select onchange="mudarSetorItem(${it.id}, this.value)" style="font-size:12px;padding:3px 6px" title="${it.setor_manual ? 'Setor escolhido à mão pelo PCP — a releitura do desenho não troca' : 'Setor do desenho. Troque aqui se este item for de outro setor (ex.: REVESTIMENTO)'}">
+              ${[...new Set([...SETORES.filter(s => s !== 'DOCUMENTOS'), it.produto])].map(s => `<option value="${esc(s)}"${s === it.produto ? ' selected' : ''}>${esc(s)}</option>`).join('')}
+            </select>${it.setor_manual ? ' <span title="Setor escolhido à mão" style="font-size:11px">✎</span>' : ''}
+          </td>
           <td>
             <select onchange="mudarFornecedorItem(${it.id}, this.value)" style="font-size:12px;padding:3px 6px">
               <option value=""${!it.fornecedor_producao_id ? ' selected' : ''}>MDE (interno)</option>
@@ -954,6 +958,21 @@ function exportarItensSelecionadosExcel(){
 // checagem de capacidade aqui: estourar não é bloqueado, só fica vermelho
 // no Dashboard (mesma lógica que já vale pros setores internos hoje — ver
 // sql/060).
+// trocar o setor de UM item (ex.: chapa de revestimento dentro de um desenho de ESTRUTURA). Grava setor_manual=true
+// para a releitura do desenho não devolver o item ao setor do desenho; se voltar ao setor do desenho, solta a marca.
+async function mudarSetorItem(itemId, setor){
+  const it = (window.__itensGeradosAtual || []).find(x => x.id === itemId);
+  const desenho = (window.__desenhosRemessa || []).find(d => d.id === it?.desenho_engenharia_id);
+  const igualAoDesenho = desenho && String(desenho.setor || '').toUpperCase() === String(setor).toUpperCase();
+  const { error } = await sb.from('itens').update({ produto: setor, setor_manual: !igualAoDesenho }).eq('id', itemId);
+  if (error){
+    showMsg('Erro ao trocar o setor do item: ' + error.message + (/setor_manual/.test(error.message) ? ' (falta rodar o sql/101 no Supabase)' : ''), false);
+  } else {
+    showMsg(`Setor do item ${it?.codigo_mde ?? ''} agora é ${setor}.`, true);
+  }
+  await renderItensGerados();
+}
+
 async function mudarFornecedorItem(itemId, valorSelecionado){
   const fornecedorId = valorSelecionado ? Number(valorSelecionado) : null;
   const { error } = await sb.from('itens').update({ fornecedor_producao_id: fornecedorId }).eq('id', itemId);
@@ -1621,7 +1640,7 @@ async function sincronizarItensPCP(desenho, posicoesAtuais){
     const existente = porPosicao[chave];
 
     if (existente){
-      const { error } = await sb.from('itens').update({
+      const campos = {
         desenho: desenho.desenho_mde,
         desenho_cliente: desenho.desenho_cliente,
         descricao: pos.descricao,
@@ -1632,7 +1651,9 @@ async function sincronizarItensPCP(desenho, posicoesAtuais){
         revisao: desenho.revisao,
         remessa: desenho.remessa,
         data_engenharia: hoje,
-      }).eq('id', existente.id);
+      };
+      if (existente.setor_manual) delete campos.produto;   // setor escolhido à mão pelo PCP: a releitura não troca
+      const { error } = await sb.from('itens').update(campos).eq('id', existente.id);
       if (error) throw error;
       atualizados++;
     } else {
