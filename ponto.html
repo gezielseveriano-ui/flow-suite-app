@@ -295,7 +295,10 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
     <h3 id="colabModalTitulo">Novo colaborador</h3>
     <div class="form-field"><label>Matrícula</label><input id="cMatricula" placeholder="Ex: 1234" autocomplete="off"></div>
     <div class="form-field"><label>Nome</label><input id="cNome" autocomplete="off"></div>
-    <div class="form-field"><label>Cargo (escolha da lista ou digite um novo)</label><input id="cCargo" list="listaCargos" autocomplete="off" placeholder="Comece a digitar..."><datalist id="listaCargos"></datalist></div>
+    <div class="form-field"><label>Cargo / função</label>
+      <select id="cCargoSel" onchange="cargoSelMudou()"></select>
+      <input id="cCargo" autocomplete="off" placeholder="Digite o nome da nova função" style="display:none;margin-top:6px">
+    </div>
     <div class="form-field"><label>Setor / Centro de Custo</label><select id="cSetor"></select></div>
     <div class="form-field"><label>Supervisor</label><input id="cSupervisor" list="listaSupervisores" autocomplete="off"><datalist id="listaSupervisores"></datalist></div>
     <div class="form-field"><label>Classificação</label>
@@ -1597,20 +1600,36 @@ function preencherSelectSetores(selectId, selecionado){
 }
 
 // listas de sugestão (cargos e supervisores já usados no cadastro), pra padronizar em vez de digitar de novo
-async function carregarListasColaborador(){
+async function carregarListasColaborador(cargoAtual){
   const { data } = await sb.from('colaboradores').select('cargo, supervisor');
   const unicos = campo => [...new Set((data || []).map(c => (c[campo] || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt'));
-  document.getElementById('listaCargos').innerHTML = unicos('cargo').map(v => `<option value="${esc(v)}">`).join('');
   document.getElementById('listaSupervisores').innerHTML = unicos('supervisor').map(v => `<option value="${esc(v)}">`).join('');
+  // cargo: escolhe numa lista (as funções já cadastradas); "Nova função" libera o campo de texto
+  const cargos = unicos('cargo');
+  if (cargoAtual && !cargos.includes(cargoAtual)) cargos.push(cargoAtual);
+  document.getElementById('cCargoSel').innerHTML = '<option value="">— selecione a função —</option>' +
+    cargos.map(v => `<option value="${esc(v)}"${v === cargoAtual ? ' selected' : ''}>${esc(v)}</option>`).join('') +
+    '<option value="__nova__">➕ Nova função…</option>';
+  document.getElementById('cCargo').value = '';
+  document.getElementById('cCargo').style.display = 'none';
+}
+function cargoSelMudou(){
+  const nova = document.getElementById('cCargoSel').value === '__nova__';
+  const inp = document.getElementById('cCargo');
+  inp.style.display = nova ? '' : 'none';
+  if (nova) inp.focus();
+}
+function cargoEscolhido(){
+  const v = document.getElementById('cCargoSel').value;
+  return (v === '__nova__' ? document.getElementById('cCargo').value : v).trim();
 }
 
-function abrirNovoColaborador(){
-  carregarListasColaborador();
+async function abrirNovoColaborador(){
+  await carregarListasColaborador('');
   document.getElementById('colabModalTitulo').textContent = 'Novo colaborador';
   document.getElementById('cMatricula').value = '';
   document.getElementById('cMatricula').disabled = false;
   document.getElementById('cNome').value = '';
-  document.getElementById('cCargo').value = '';
   preencherSelectSetores('cSetor', null);
   document.getElementById('cSupervisor').value = '';
   document.getElementById('cClassificacao').value = 'produtivo';
@@ -1619,13 +1638,12 @@ function abrirNovoColaborador(){
   abrirModal('ovColaborador');
 }
 
-function editarColaborador(c){
-  carregarListasColaborador();
+async function editarColaborador(c){
+  await carregarListasColaborador(c.cargo || '');
   document.getElementById('colabModalTitulo').textContent = 'Editar colaborador';
   document.getElementById('cMatricula').value = c.matricula;
   document.getElementById('cMatricula').disabled = true;
   document.getElementById('cNome').value = c.nome || '';
-  document.getElementById('cCargo').value = c.cargo || '';
   preencherSelectSetores('cSetor', c.setor_cc);
   document.getElementById('cSupervisor').value = c.supervisor || '';
   document.getElementById('cClassificacao').value = c.classificacao;
@@ -1644,7 +1662,7 @@ async function salvarColaborador(){
   const payload = {
     matricula,
     nome,
-    cargo: document.getElementById('cCargo').value.trim() || null,
+    cargo: cargoEscolhido() || null,
     setor_cc: document.getElementById('cSetor').value || null,
     supervisor: document.getElementById('cSupervisor').value.trim() || null,
     classificacao: document.getElementById('cClassificacao').value,
