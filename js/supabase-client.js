@@ -4,6 +4,63 @@ const SUPABASE_KEY = 'sb_publishable_2SElqmz9NJs8Cy2NdaGBag_cVeoz4gx';
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
+/* ── SEM LIMITE DE 1000 LINHAS ────────────────────────────────────────────────
+   O Supabase devolve no máximo 1000 linhas por consulta. Tabela maior que isso (itens, etapas_avanco,
+   almoxarifado_itens...) vinha CORTADA em silêncio e itens sumiam das telas. Aqui toda consulta de leitura
+   (select) que não pediu .limit()/.range()/.single() passa a trazer TUDO: se a primeira página vem cheia
+   (1000), o resto é buscado em páginas até acabar. Consulta que volta com menos de 1000 linhas não muda em nada. */
+(function semLimiteDe1000(){
+  const PAGINA = 1000, MAX_PAGINAS = 500;
+  let proto = sb.from('perfis').select('id');
+  while (proto && !Object.prototype.hasOwnProperty.call(proto, 'then')) proto = Object.getPrototypeOf(proto);
+  if (!proto || proto.__semLimite) return;
+  const thenOriginal = proto.then;
+  const cabecalho = (b, nome) => {
+    try { return (b.headers.get ? b.headers.get(nome) : (b.headers[nome] || b.headers[nome.toLowerCase()])) || ''; } catch (e) { return ''; }
+  };
+  async function lerTudo(b) {
+    const u = b.url;
+    const exec = () => thenOriginal.call(b);
+    const primeira = await exec();
+    if (!primeira || primeira.error || !Array.isArray(primeira.data) || primeira.data.length < PAGINA) return primeira;
+    // primeira página cheia: pode ter mais. Pagina com ordem fixa (sem ordem, as páginas poderiam repetir/pular linhas).
+    const tinhaOrdem = u.searchParams.has('order');
+    try {
+      if (!tinhaOrdem) u.searchParams.set('order', 'id.asc');
+      let todos = [], de = 0, ultima = null;
+      for (let n = 0; n < MAX_PAGINAS; n++) {
+        u.searchParams.set('limit', String(PAGINA));
+        u.searchParams.set('offset', String(de));
+        const r = await exec();
+        if (r.error) {
+          if (!tinhaOrdem && n === 0) { u.searchParams.delete('order'); return primeira; }   // tabela/visão sem coluna id: devolve a 1ª página como antes
+          return r;
+        }
+        ultima = r;
+        todos = todos.concat(r.data);
+        if (r.data.length < PAGINA) break;
+        de += PAGINA;
+      }
+      return { ...ultima, data: todos };
+    } finally {
+      u.searchParams.delete('limit');
+      u.searchParams.delete('offset');
+      if (!tinhaOrdem) u.searchParams.delete('order');
+    }
+  }
+  proto.then = function (aoDar, aoFalhar) {
+    try {
+      const u = this.url;
+      const unico = /pgrst\.object/.test(cabecalho(this, 'accept')) || this.isMaybeSingle;
+      if (this.method === 'GET' && u && !unico && !u.searchParams.has('limit') && !u.searchParams.has('offset')) {
+        return lerTudo(this).then(aoDar, aoFalhar);
+      }
+    } catch (e) { /* qualquer dúvida: segue o caminho normal */ }
+    return thenOriginal.call(this, aoDar, aoFalhar);
+  };
+  proto.__semLimite = true;
+})();
+
 // setores válidos (precisam existir como linha em public.setores_producao,
 // que tem FK a partir de itens.produto/desenhos_engenharia.setor/
 // capacidade_setor.setor -- salvar um setor que não está cadastrado lá
