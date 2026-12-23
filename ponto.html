@@ -293,11 +293,11 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
 <div class="overlay" id="ovColaborador">
   <div class="modal">
     <h3 id="colabModalTitulo">Novo colaborador</h3>
-    <div class="form-field"><label>Matrícula</label><input id="cMatricula" placeholder="Ex: 1234"></div>
-    <div class="form-field"><label>Nome</label><input id="cNome"></div>
-    <div class="form-field"><label>Cargo</label><input id="cCargo"></div>
+    <div class="form-field"><label>Matrícula</label><input id="cMatricula" placeholder="Ex: 1234" autocomplete="off"></div>
+    <div class="form-field"><label>Nome</label><input id="cNome" autocomplete="off"></div>
+    <div class="form-field"><label>Cargo (escolha da lista ou digite um novo)</label><input id="cCargo" list="listaCargos" autocomplete="off" placeholder="Comece a digitar..."><datalist id="listaCargos"></datalist></div>
     <div class="form-field"><label>Setor / Centro de Custo</label><select id="cSetor"></select></div>
-    <div class="form-field"><label>Supervisor</label><input id="cSupervisor"></div>
+    <div class="form-field"><label>Supervisor</label><input id="cSupervisor" list="listaSupervisores" autocomplete="off"><datalist id="listaSupervisores"></datalist></div>
     <div class="form-field"><label>Classificação</label>
       <select id="cClassificacao">
         <option value="produtivo">Produtivo</option>
@@ -1596,7 +1596,16 @@ function preencherSelectSetores(selectId, selecionado){
   sel.innerHTML = setoresCache.map(s => `<option value="${esc(s.codigo_cc)}" ${s.codigo_cc === selecionado ? 'selected' : ''}>${esc(s.codigo_cc)} — ${esc(s.nome)}</option>`).join('');
 }
 
+// listas de sugestão (cargos e supervisores já usados no cadastro), pra padronizar em vez de digitar de novo
+async function carregarListasColaborador(){
+  const { data } = await sb.from('colaboradores').select('cargo, supervisor');
+  const unicos = campo => [...new Set((data || []).map(c => (c[campo] || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt'));
+  document.getElementById('listaCargos').innerHTML = unicos('cargo').map(v => `<option value="${esc(v)}">`).join('');
+  document.getElementById('listaSupervisores').innerHTML = unicos('supervisor').map(v => `<option value="${esc(v)}">`).join('');
+}
+
 function abrirNovoColaborador(){
+  carregarListasColaborador();
   document.getElementById('colabModalTitulo').textContent = 'Novo colaborador';
   document.getElementById('cMatricula').value = '';
   document.getElementById('cMatricula').disabled = false;
@@ -1611,6 +1620,7 @@ function abrirNovoColaborador(){
 }
 
 function editarColaborador(c){
+  carregarListasColaborador();
   document.getElementById('colabModalTitulo').textContent = 'Editar colaborador';
   document.getElementById('cMatricula').value = c.matricula;
   document.getElementById('cMatricula').disabled = true;
