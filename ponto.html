@@ -817,6 +817,8 @@ async function efResumoPdf(){
   const M = 14, LARG = 182, NAVY = [26, 79, 160], CLARO = [220, 230, 241];
   const sMod = EF.secoes.filter(x => x.grupo === 'MOD'), sMoi = EF.secoes.filter(x => x.grupo === 'MOI');
   const sMrs = EF.secoes.filter(x => x.bloco === 'MRS'), sFab = EF.secoes.filter(x => x.bloco !== 'MRS');
+  const ehAdm = x => x.codigo === '2.5';   // administrativo = PCP (coordenação e assistentes): vai separado, no fim do relatório
+  const sFabOper = sFab.filter(x => !ehAdm(x)), sAdm = sFab.filter(ehAdm);
   const [yy, mm, dd] = EF.data.split('-');
 
   // cabeçalho
@@ -866,7 +868,7 @@ async function efResumoPdf(){
     titulo(nome, nota);
     tabela(head, body, { totalUltima: true });
   };
-  porFuncao(sFab, 'Fábrica MDE', 'Mão de obra direta e indireta, sem os componentes ferroviários. Não inclui quem está em obra.');
+  porFuncao(sFabOper, 'Fábrica MDE', 'Mão de obra direta e indireta, sem os componentes ferroviários e sem o administrativo. Não inclui quem está em obra.');
   porFuncao(sMrs, 'Componentes ferroviários (MRS)', 'Reforma de triângulos, laterais e VLI. Não inclui quem está em obra.');
 
   // 4) em obra, à parte
@@ -881,6 +883,9 @@ async function efResumoPdf(){
     doc.setFont(undefined, 'normal'); doc.setFontSize(9.5); doc.setTextColor(60, 70, 80);
     doc.text('Ninguém em obra nesta data.', M, y + 3); y += 12;
   }
+
+  // 5) administrativo, sempre no final
+  if (sAdm.length) porFuncao(sAdm, 'Administrativo', 'PCP — coordenação e assistentes. Não inclui quem está em obra.');
 
   // rodapé em todas as páginas
   const n = doc.getNumberOfPages();
