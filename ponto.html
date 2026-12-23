@@ -14,6 +14,8 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
 <style>
 :root{
   --navy:#0b1e33; --navy2:#102A43; --navy3:#173a5e;
@@ -631,6 +633,7 @@ function efDesenhar(){
   const lancar = efPodeLancar(), estrutura = efPodeEstrutura();
   document.getElementById('efAcoes').innerHTML = `
     ${estrutura ? `<button class="btn" onclick="EF.editando=!EF.editando;efDesenhar()">${EF.editando ? '✔ Concluir edição das posições' : '✎ Editar posições'}</button>` : ''}
+    <button class="btn" onclick="efResumoPdf()">📄 Resumo em PDF</button>
     <button class="btn btn-primary" onclick="efExportarExcel()">⬇ Exportar Excel</button>`;
 
   const mod = EF.secoes.filter(s => s.grupo === 'MOD'), moi = EF.secoes.filter(s => s.grupo === 'MOI');
@@ -770,6 +773,124 @@ async function efpRemover(){
   fecharModal('ovEfPos');
   showMsg('Posição removida da lista.', true);
   await efCarregar();
+}
+
+
+/* ── Resumo em PDF (sem nomes): total geral + por função, separando Componentes Ferroviários (MRS) e quem está em obra ── */
+// função "limpa" pro resumo: corrige erros de digitação da planilha e junta níveis (Caldeireiro I / II, Primartec 1 / 2...)
+function efFuncaoResumo(f){
+  let t = String(f || '').replace(/\s+/g, ' ').trim().toUpperCase();
+  t = t.replace(/SODADDR/g, 'SOLDADOR').replace(/AUXILAR/g, 'AUXILIAR').replace(/COODENADOR/g, 'COORDENADOR').replace(/COODENAD/g, 'COORDENAD')
+       .replace(/METALUGICO|METALIGICO/g, 'METALÚRGICO').replace(/\s*\/\s*/g, ' / ');
+  t = t.replace(/\s+(I{1,3}|IV|V|\d)$/, '');                 // nível no fim: "CALDEIREIRO II", "PRIMARTEC 1"
+  const peq = new Set(['DE', 'DA', 'DO', 'DOS', 'DAS', 'E', 'NO', 'A']);
+  const sigla = new Set(['PCP', 'MIG', 'CNC', 'MRS', 'MDE', 'JPT', 'MOD', 'MOI']);
+  return t.toLowerCase().split(' ').map((w, i) => sigla.has(w.toUpperCase()) ? w.toUpperCase() : (i && peq.has(w.toUpperCase()) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
+}
+function efAgruparFuncoes(secoes){
+  const mapa = new Map(), obra = new Map();
+  efPosDe(secoes).forEach(p => {
+    if (p.tipo === 'maquina') return;
+    const fn = efFuncaoResumo(p.funcao);
+    const sit = p.tipo === 'vaga' ? 'vaga' : (EF.dia[p.id]?.situacao || 'sem');
+    if (sit === 'obra'){ obra.set(fn, (obra.get(fn) || 0) + 1); return; }   // em obra: contado à parte
+    const r = mapa.get(fn) || { prev: 0, pres: 0, aus: 0, fer: 0, afa: 0, vagas: 0, sem: 0 };
+    r.prev++;
+    if (sit === 'presente') r.pres++; else if (sit === 'ausente') r.aus++; else if (sit === 'ferias') r.fer++;
+    else if (sit === 'afastamento') r.afa++; else if (sit === 'vaga') r.vagas++; else r.sem++;
+    mapa.set(fn, r);
+  });
+  return { mapa, obra };
+}
+
+async function efResumoPdf(){
+  if (!window.jspdf || !window.jspdf.jsPDF){ showMsg('A biblioteca de PDF não carregou. Atualize a página (Ctrl+Shift+R) e tente de novo.', false); return; }
+  if (!EF.posicoes.length){ showMsg('Não há posições no efetivo para gerar o resumo.', false); return; }
+  const logo = await new Promise(ok => {
+    const img = new Image();
+    img.onload = () => { const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext('2d').drawImage(img, 0, 0); try { ok({ url: c.toDataURL('image/png'), w: img.naturalWidth, h: img.naturalHeight }); } catch { ok(null); } };
+    img.onerror = () => ok(null);
+    img.src = 'assets/logo-mde.png';
+  });
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const M = 14, LARG = 182, NAVY = [26, 79, 160], CLARO = [220, 230, 241];
+  const sMod = EF.secoes.filter(x => x.grupo === 'MOD'), sMoi = EF.secoes.filter(x => x.grupo === 'MOI');
+  const sMrs = EF.secoes.filter(x => x.bloco === 'MRS'), sFab = EF.secoes.filter(x => x.bloco !== 'MRS');
+  const [yy, mm, dd] = EF.data.split('-');
+
+  // cabeçalho
+  doc.setFillColor(16, 42, 68); doc.rect(0, 0, 210, 26, 'F');
+  if (logo){ const h = 15, w = h * (logo.w / logo.h); try { doc.addImage(logo.url, 'PNG', M, 5.5, w, h); } catch {} }
+  doc.setTextColor(255, 255, 255); doc.setFont(undefined, 'bold'); doc.setFontSize(16);
+  doc.text('EFETIVOS DA FÁBRICA', M + LARG, 12, { align: 'right' });
+  doc.setFont(undefined, 'normal'); doc.setFontSize(10);
+  doc.text(`Posição de ${dd}/${mm}/${yy}`, M + LARG, 19, { align: 'right' });
+  let y = 36;
+  const titulo = (txt, nota) => {
+    if (y > 255){ doc.addPage(); y = 18; }
+    doc.setTextColor(26, 79, 160); doc.setFont(undefined, 'bold'); doc.setFontSize(11.5);
+    doc.text(txt, M, y);
+    if (nota){ doc.setFont(undefined, 'normal'); doc.setFontSize(8.5); doc.setTextColor(110, 120, 130); doc.text(nota, M, y + 4.6); y += 4.6; }
+    y += 3;
+  };
+  const tabela = (head, body, opc = {}) => {
+    doc.autoTable({
+      startY: y, margin: { left: M, right: M }, head: [head], body, theme: 'grid',
+      styles: { fontSize: 9, cellPadding: 2, lineColor: [200, 208, 216], lineWidth: 0.2, textColor: [23, 33, 43] },
+      headStyles: { fillColor: NAVY, textColor: 255, halign: 'center', fontStyle: 'bold' },
+      columnStyles: Object.fromEntries(head.map((_, i) => [i, i === 0 ? { halign: 'left' } : { halign: 'center' }])),
+      didParseCell: d => { if (opc.totalUltima && d.section === 'body' && d.row.index === body.length - 1){ d.cell.styles.fillColor = CLARO; d.cell.styles.fontStyle = 'bold'; } },
+    });
+    y = doc.lastAutoTable.finalY + 9;
+  };
+
+  // 1) resumo geral — o mesmo quadro da tela
+  const cMod = efContar(efPosDe(sMod)), cMoi = efContar(efPosDe(sMoi));
+  const lin = (nome, k) => [nome, cMod[k], cMoi[k], cMod[k] + cMoi[k]];
+  titulo('Resumo geral');
+  tabela(['', 'Mão de obra direta (MOD)', 'Mão de obra indireta (MOI)', 'Total fábrica MDE'], [
+    lin('Efetivo previsto', 'prev'), lin('Presente', 'pres'), lin('Ausente', 'aus'), lin('Em obra', 'obra'),
+    lin('Férias', 'fer'), lin('Afastamento', 'afa'), lin('Vagas em aberto', 'vagas'),
+  ]);
+
+  // 2) e 3) por função: fábrica e componentes ferroviários (quem está em obra sai daqui e vai pro bloco 4)
+  const porFuncao = (secoes, nome, nota) => {
+    const { mapa } = efAgruparFuncoes(secoes);
+    const linhas = [...mapa.entries()].sort((a, b) => b[1].prev - a[1].prev || a[0].localeCompare(b[0], 'pt'));
+    const temSem = linhas.some(([, r]) => r.sem > 0);
+    const head = ['Função', 'Previsto', 'Presente', 'Ausente', 'Férias', 'Afastamento', 'Vagas em aberto'].concat(temSem ? ['Sem lançamento'] : []);
+    const tot = { prev: 0, pres: 0, aus: 0, fer: 0, afa: 0, vagas: 0, sem: 0 };
+    const body = linhas.map(([fn, r]) => { Object.keys(tot).forEach(k => tot[k] += r[k]); return [fn, r.prev, r.pres, r.aus, r.fer, r.afa, r.vagas].concat(temSem ? [r.sem] : []); });
+    body.push(['TOTAL', tot.prev, tot.pres, tot.aus, tot.fer, tot.afa, tot.vagas].concat(temSem ? [tot.sem] : []));
+    titulo(nome, nota);
+    tabela(head, body, { totalUltima: true });
+  };
+  porFuncao(sFab, 'Fábrica MDE', 'Mão de obra direta e indireta, sem os componentes ferroviários. Não inclui quem está em obra.');
+  porFuncao(sMrs, 'Componentes ferroviários (MRS)', 'Reforma de triângulos, laterais e VLI. Não inclui quem está em obra.');
+
+  // 4) em obra, à parte
+  const fab = efAgruparFuncoes(sFab).obra, mrs = efAgruparFuncoes(sMrs).obra;
+  const nomes = [...new Set([...fab.keys(), ...mrs.keys()])].sort((a, b) => a.localeCompare(b, 'pt'));
+  titulo('Em obra', 'Efetivo que está fora da fábrica, em obra.');
+  if (nomes.length){
+    const body = nomes.map(n => [n, fab.get(n) || 0, mrs.get(n) || 0, (fab.get(n) || 0) + (mrs.get(n) || 0)]);
+    body.push(['TOTAL', [...fab.values()].reduce((a, b) => a + b, 0), [...mrs.values()].reduce((a, b) => a + b, 0), [...fab.values(), ...mrs.values()].reduce((a, b) => a + b, 0)]);
+    tabela(['Função', 'Fábrica MDE', 'Componentes ferroviários', 'Total'], body, { totalUltima: true });
+  } else {
+    doc.setFont(undefined, 'normal'); doc.setFontSize(9.5); doc.setTextColor(60, 70, 80);
+    doc.text('Ninguém em obra nesta data.', M, y + 3); y += 12;
+  }
+
+  // rodapé em todas as páginas
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++){
+    doc.setPage(i); doc.setFont(undefined, 'normal'); doc.setFontSize(8); doc.setTextColor(120, 130, 140);
+    doc.text(`Emitido em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · Flow Suite — MDE`, M, 290);
+    doc.text(`Página ${i} de ${n}`, M + LARG, 290, { align: 'right' });
+  }
+  doc.save(`Efetivos_da_fabrica_${EF.data}.pdf`);
+  showMsg('Resumo em PDF gerado.', true);
 }
 
 /* ── Excel no formato da planilha (colunas: matrícula, função, nome, previsto, presente, pedido, produto) ── */
