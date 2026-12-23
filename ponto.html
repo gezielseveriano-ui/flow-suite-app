@@ -13,6 +13,7 @@
 <title>Flow Suite — Apontamento de Horas</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 :root{
   --navy:#0b1e33; --navy2:#102A43; --navy3:#173a5e;
@@ -168,6 +169,27 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
 .sidebar-fab:hover{background:var(--navy3);transform:scale(1.06)}
 .sidebar-fab svg{width:20px;height:20px;transition:transform .2s;flex-shrink:0}
 .app-shell.sidebar-collapsed .sidebar-fab svg{transform:rotate(180deg)}
+/* ── EFETIVO ── */
+.ef-sec{margin-bottom:14px}
+.ef-sec-titulo{background:#1A4FA0;color:#fff;font-weight:700;font-size:13px;padding:9px 14px;border-radius:var(--radius-sm) var(--radius-sm) 0 0;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ef-sec .tbl-wrap{border-radius:0 0 var(--radius) var(--radius);box-shadow:none}
+.ef-in{width:100%;min-width:110px;padding:5px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg3);font-size:12.5px;color:var(--text)}
+.ef-in:focus{outline:none;border-color:var(--blue)}
+.ef-sel{padding:5px 8px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;background:#fff;font-weight:600}
+.ef-sit-presente{color:#047857;border-color:#6EE7B7;background:#ECFDF5}
+.ef-sit-ausente{color:#B91C1C;border-color:#FCA5A5;background:#FEF2F2}
+.ef-sit-ferias{color:#1D4ED8;border-color:#93C5FD;background:#EFF6FF}
+.ef-sit-afastamento{color:#B45309;border-color:#FCD34D;background:#FFFBEB}
+.ef-sit-obra{color:#6D28D9;border-color:#C4B5FD;background:#F5F3FF}
+.ef-total td{background:var(--bg3);font-weight:700}
+.ef-vaga td{background:#FFF7F7}
+.ef-maq td{color:var(--text2)}
+.ef-resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-bottom:16px}
+.ef-card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-sm);overflow:hidden}
+.ef-card h4{background:#DCE6F1;font-size:12.5px;padding:9px 14px;color:#1A4FA0}
+.ef-card table{width:100%;border-collapse:collapse;font-size:13px}
+.ef-card td{padding:6px 14px;border-top:1px solid var(--border)}
+.ef-card td:last-child{text-align:right;font-weight:700}
 </style>
 </head>
 <body>
@@ -254,6 +276,7 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
       <div class="tabs" id="tabsBar" style="display:none;margin:-1.75rem -2rem 1.5rem">
         <div class="tab active" id="tabPonto" onclick="mudarTab('ponto')">Quiosque</div>
         <div class="tab" id="tabMonitoramento" onclick="mudarTab('monitoramento')" style="display:none">Monitoramento</div>
+        <div class="tab" id="tabEfetivo" onclick="mudarTab('efetivo')" style="display:none">Efetivo</div>
         <div class="tab" id="tabCorrecoes" onclick="mudarTab('correcoes')" style="display:none">Correções</div>
         <div class="tab" id="tabRelatorios" onclick="mudarTab('relatorios')" style="display:none">Relatórios</div>
         <div class="tab" id="tabColaboradores" onclick="mudarTab('colaboradores')" style="display:none">Colaboradores</div>
@@ -287,6 +310,29 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
     <div class="modal-actions">
       <button type="button" class="btn" onclick="fecharModal('ovColaborador')">Cancelar</button>
       <button type="button" class="btn btn-primary" onclick="salvarColaborador()">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: posição do efetivo -->
+<div class="overlay" id="ovEfPos">
+  <div class="modal">
+    <h3 id="efPosTitulo">Posição do efetivo</h3>
+    <div class="form-field"><label>Seção</label><select id="efpSecao"></select></div>
+    <div class="form-field"><label>Função (ou nome da máquina)</label><input id="efpFuncao" placeholder="Ex: CALDEIREIRO"></div>
+    <div class="form-field"><label>Tipo</label>
+      <select id="efpTipo" onchange="efpTipoMudou()">
+        <option value="pessoa">Pessoa (colaborador na posição)</option>
+        <option value="vaga">Vaga em aberto (previsto, sem ocupante)</option>
+        <option value="maquina">Só a máquina/linha (sem previsto)</option>
+      </select>
+    </div>
+    <div class="form-field" id="efpColabWrap"><label>Colaborador</label><select id="efpColab"></select></div>
+    <div class="form-field"><label>Ordem na seção</label><input id="efpOrdem" type="number" min="1"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="efpRemover" style="margin-right:auto;color:var(--red)" onclick="efpRemover()">Remover da lista</button>
+      <button type="button" class="btn" onclick="fecharModal('ovEfPos')">Cancelar</button>
+      <button type="button" class="btn btn-primary" onclick="efpSalvar()">Salvar</button>
     </div>
   </div>
 </div>
@@ -398,6 +444,7 @@ async function init(){
     document.getElementById('tabMonitoramento').style.display = '';
     document.getElementById('tabCorrecoes').style.display = '';
     document.getElementById('tabRelatorios').style.display = '';
+    document.getElementById('tabEfetivo').style.display = '';
   }
   if (AUTH.perfil === 'admin'){
     document.getElementById('tabColaboradores').style.display = '';
@@ -411,6 +458,7 @@ async function init(){
     document.getElementById('tabPonto').style.display = 'none';
     document.getElementById('tabMonitoramento').style.display = '';
     document.getElementById('tabRelatorios').style.display = '';
+    document.getElementById('tabEfetivo').style.display = '';
   }
 
   await Promise.all([carregarAtividades(), carregarSetores()]);
@@ -428,18 +476,408 @@ async function carregarSetores(){
 
 function mudarTab(nome){
   aba = nome;
-  ['Ponto','Monitoramento','Correcoes','Relatorios','Colaboradores','Atividades','Setores'].forEach(t => {
+  ['Ponto','Monitoramento','Efetivo','Correcoes','Relatorios','Colaboradores','Atividades','Setores'].forEach(t => {
     const el = document.getElementById('tab' + t);
     if (el) el.classList.toggle('active', t.toLowerCase() === nome);
   });
   clearInterval(monitoramentoInterval);
   if (nome === 'ponto') renderKioskIdentificar();
   else if (nome === 'monitoramento') renderMonitoramento();
+  else if (nome === 'efetivo') renderEfetivo();
   else if (nome === 'correcoes') renderCorrecoes();
   else if (nome === 'relatorios') renderRelatorios();
   else if (nome === 'colaboradores') renderColaboradores();
   else if (nome === 'atividades') renderAtividades();
   else if (nome === 'setores') renderSetores();
+}
+
+/* ══════════════════════════ EFETIVO (quem está ou não na fábrica) ══════════════════════════
+   Cópia da planilha "EFETIVO - OCUPAÇÃO FÁBRICA MDE": seções com as posições (função + pessoa) e, por dia, a
+   situação de cada um (presente, ausente, férias, afastamento, em obra), o pedido/produto onde está alocado e
+   observações. Os totais (previsto, presente, MOD, MOI) saem das próprias linhas. Tabelas: sql/102. */
+const EF_SIT = { presente: 'Presente', ausente: 'Ausente', ferias: 'Férias', afastamento: 'Afastamento', obra: 'Em obra' };
+const EF_EXTRAS = [['montagem_externa', 'Efetivo montagem externa (MB)'], ['financeiro', 'Financeiro'], ['dp', 'DP'], ['servicos_gerais', 'Serviços gerais'], ['compras', 'Compras']];
+const EF_AREAS = ['MRS', 'COORDENAÇÃO', 'FÁBRICA', 'ALMOXARIFADO', 'EXPEDIÇÃO', 'COLETA'];
+let EF = { data: null, secoes: [], posicoes: [], dia: {}, extras: {}, pedidos: [], editando: false, posEdit: null };
+
+const efPodeLancar = () => AUTH.perfil === 'admin' || AUTH.perfil === 'producao';
+const efPodeEstrutura = () => AUTH.perfil === 'admin';
+const efHoje = () => new Date().toLocaleDateString('sv-SE');   // aaaa-mm-dd no horário local
+const efBR = d => d.split('-').reverse().join('/');
+
+async function renderEfetivo(){
+  if (!EF.data) EF.data = efHoje();
+  document.getElementById('content').innerHTML = `
+    <div class="filter-row">
+      <button class="btn" onclick="efMudarDia(-1)">◀</button>
+      <input type="date" id="efData" value="${EF.data}" onchange="efIrPara(this.value)" style="max-width:170px;flex:0 0 auto">
+      <button class="btn" onclick="efMudarDia(1)">▶</button>
+      <button class="btn" onclick="efIrPara(efHoje())">Hoje</button>
+      <span id="efAcoes" style="display:flex;gap:10px;flex-wrap:wrap;margin-left:auto"></span>
+    </div>
+    <div id="efCorpo"><div class="empty">Carregando...</div></div>`;
+  await efCarregar();
+}
+
+function efMudarDia(n){
+  const d = new Date(EF.data + 'T12:00:00');
+  d.setDate(d.getDate() + n);
+  efIrPara(d.toLocaleDateString('sv-SE'));
+}
+function efIrPara(data){
+  if (!data) return;
+  EF.data = data;
+  const el = document.getElementById('efData'); if (el) el.value = data;
+  efCarregar();
+}
+
+async function efCarregar(){
+  const corpo = document.getElementById('efCorpo');
+  const dataPedida = EF.data;
+  const [s, p, d, x, ped] = await Promise.all([
+    sb.from('efetivo_secoes').select('*').eq('ativo', true).order('ordem'),
+    sb.from('efetivo_posicoes').select('*, colaboradores(nome, ativo)').eq('ativo', true).order('ordem'),
+    sb.from('efetivo_dia').select('*').eq('data', dataPedida),
+    sb.from('efetivo_extras').select('*').eq('data', dataPedida),
+    sb.from('pedidos').select('numero_pedido, cliente').order('numero_pedido'),
+  ]);
+  if (dataPedida !== EF.data) return;   // o usuário já trocou de dia enquanto carregava
+  const erro = s.error || p.error || d.error || x.error;
+  if (erro){
+    corpo.innerHTML = `<div class="empty">${/efetivo_/.test(erro.message) ? 'Falta rodar o sql/102 no Supabase (tabelas do Efetivo).' : 'Erro: ' + esc(erro.message)}</div>`;
+    return;
+  }
+  EF.secoes = s.data || [];
+  EF.posicoes = p.data || [];
+  EF.dia = {}; (d.data || []).forEach(r => EF.dia[r.posicao_id] = r);
+  EF.extras = {}; (x.data || []).forEach(r => EF.extras[r.chave] = r.qtd);
+  EF.pedidos = (ped.data || []).map(r => `${String(r.numero_pedido).replace('-', '')} ${String(r.cliente || '').toUpperCase()}`.trim());
+  efDesenhar();
+}
+
+function efContar(posicoes){
+  const c = { prev: 0, pres: 0, aus: 0, fer: 0, afa: 0, obra: 0, vagas: 0 };
+  posicoes.forEach(p => {
+    if (p.tipo === 'maquina') return;
+    c.prev++;
+    if (p.tipo === 'vaga'){ c.vagas++; return; }
+    const sit = EF.dia[p.id]?.situacao;
+    if (sit === 'presente') c.pres++;
+    else if (sit === 'ausente') c.aus++;
+    else if (sit === 'ferias') c.fer++;
+    else if (sit === 'afastamento') c.afa++;
+    else if (sit === 'obra') c.obra++;
+  });
+  return c;
+}
+const efPosDe = secoes => EF.posicoes.filter(p => secoes.some(s => s.id === p.secao_id));
+
+function efCartao(titulo, c){
+  const nao = c.prev - c.vagas - c.pres - c.aus - c.fer - c.afa - c.obra;
+  return `<div class="ef-card"><h4>${esc(titulo)}</h4><table>
+    <tr><td>Efetivo previsto</td><td>${c.prev}</td></tr>
+    <tr><td>Presente</td><td style="color:#047857">${c.pres}</td></tr>
+    <tr><td>Ausente</td><td style="color:#B91C1C">${c.aus}</td></tr>
+    <tr><td>Em obra</td><td>${c.obra}</td></tr>
+    <tr><td>Férias</td><td>${c.fer}</td></tr>
+    <tr><td>Afastamento</td><td>${c.afa}</td></tr>
+    <tr><td>Vagas em aberto</td><td>${c.vagas}</td></tr>
+    ${nao > 0 ? `<tr><td>Ainda não lançado</td><td style="color:var(--amber)">${nao}</td></tr>` : ''}
+  </table></div>`;
+}
+
+function efLinha(p){
+  const editarEstrutura = EF.editando && efPodeEstrutura();
+  const lancar = efPodeLancar();
+  const d = EF.dia[p.id] || {};
+  const colab = p.colaboradores;
+  const btnEd = editarEstrutura ? `<td><span class="btn" style="padding:3px 9px;cursor:pointer" onclick="efpAbrir(${p.id})">✎</span></td>` : (EF.editando ? '<td></td>' : '');
+  if (p.tipo === 'maquina'){
+    return `<tr class="ef-maq"><td></td><td colspan="9">${esc(p.funcao)}</td>${btnEd}</tr>`;
+  }
+  const obs = lancar
+    ? `<input class="ef-in" value="${esc(d.observacao || '')}" onchange="efSalvar(${p.id},'observacao',this.value)">`
+    : esc(d.observacao || '');
+  if (p.tipo === 'vaga'){
+    return `<tr class="ef-vaga"><td></td><td>${esc(p.funcao)}</td><td style="color:var(--red);font-weight:600">VAGA EM ABERTO</td>
+      <td style="text-align:center">1</td><td style="text-align:center">0</td><td></td><td></td><td></td><td>${obs}</td>${btnEd}</tr>`;
+  }
+  const sit = d.situacao || '';
+  const selSit = lancar
+    ? `<select class="ef-sel ${sit ? 'ef-sit-' + sit : ''}" onchange="efSalvar(${p.id},'situacao',this.value)">
+        ${sit ? '' : '<option value="" selected>— lançar —</option>'}
+        ${Object.entries(EF_SIT).map(([k, v]) => `<option value="${k}"${k === sit ? ' selected' : ''}>${v}</option>`).join('')}
+      </select>`
+    : (sit ? `<span class="pill ef-sel ef-sit-${sit}">${EF_SIT[sit]}</span>` : '—');
+  const ped = lancar
+    ? `<input class="ef-in" list="efPedidos" value="${esc(d.pedido || '')}" onchange="efSalvar(${p.id},'pedido',this.value)">`
+    : esc(d.pedido || '');
+  const prod = lancar
+    ? `<input class="ef-in" value="${esc(d.produto || '')}" onchange="efSalvar(${p.id},'produto',this.value)">`
+    : esc(d.produto || '');
+  const inativo = colab && colab.ativo === false ? ' <span class="pill badge-improdutivo">inativo</span>' : '';
+  return `<tr><td>${esc(p.matricula || '')}</td><td>${esc(p.funcao)}</td>
+    <td>${p.matricula ? esc(colab?.nome || '?') + inativo : '<span style="color:var(--text3)">sem colaborador</span>'}</td>
+    <td style="text-align:center">1</td><td style="text-align:center">${sit === 'presente' ? 1 : 0}</td>
+    <td>${selSit}</td><td>${ped}</td><td>${prod}</td><td>${obs}</td>${btnEd}</tr>`;
+}
+
+function efDesenhar(){
+  const corpo = document.getElementById('efCorpo');
+  if (!corpo) return;
+  const lancar = efPodeLancar(), estrutura = efPodeEstrutura();
+  document.getElementById('efAcoes').innerHTML = `
+    ${estrutura ? `<button class="btn" onclick="EF.editando=!EF.editando;efDesenhar()">${EF.editando ? '✔ Concluir edição das posições' : '✎ Editar posições'}</button>` : ''}
+    <button class="btn btn-primary" onclick="efExportarExcel()">⬇ Exportar Excel</button>`;
+
+  const mod = EF.secoes.filter(s => s.grupo === 'MOD'), moi = EF.secoes.filter(s => s.grupo === 'MOI');
+  const cMod = efContar(efPosDe(mod)), cMoi = efContar(efPosDe(moi));
+  const cTot = { prev: 0, pres: 0, aus: 0, fer: 0, afa: 0, obra: 0, vagas: 0 };
+  Object.keys(cTot).forEach(k => cTot[k] = cMod[k] + cMoi[k]);
+  const lancados = Object.keys(EF.dia).length;
+
+  const banner = !lancados
+    ? `<div class="msg-box show" style="background:var(--amber-dim);color:var(--amber);border:1px solid #f1d39e;display:block;margin-bottom:14px">
+        Este dia ainda não foi lançado.
+        ${lancar && EF.posicoes.length ? `<span class="btn" style="margin-left:10px;cursor:pointer;background:#fff" onclick="efCriarDia()">📋 Criar o dia copiando o último lançado</span>` : ''}
+      </div>` : '';
+  if (!EF.posicoes.length){
+    corpo.innerHTML = `<div class="empty">Nenhuma posição cadastrada no Efetivo ainda.</div>`;
+    return;
+  }
+
+  let html = `<datalist id="efPedidos">${[...EF_AREAS, ...EF.pedidos].map(v => `<option value="${esc(v)}">`).join('')}</datalist>
+    ${banner}
+    <div class="ef-resumo">${efCartao('MÃO DE OBRA DIRETA (MOD)', cMod)}${efCartao('MÃO DE OBRA INDIRETA (MOI)', cMoi)}${efCartao('TOTAL FÁBRICA MDE (MOD + MOI)', cTot)}</div>`;
+
+  const colEd = EF.editando ? '<th></th>' : '';
+  EF.secoes.forEach((sec, i) => {
+    const pos = EF.posicoes.filter(p => p.secao_id === sec.id);
+    const c = efContar(pos);
+    html += `<div class="ef-sec">
+      <div class="ef-sec-titulo"><span>${esc(sec.codigo)} — ${esc(sec.nome)}</span>
+        <span style="font-weight:500;font-size:12px">Previsto ${c.prev} · Presente ${c.pres}${EF.editando && efPodeEstrutura() ? ` <span class="btn" style="padding:2px 9px;margin-left:8px;cursor:pointer;color:#1A4FA0" onclick="efpAbrir(0,${sec.id})">+ posição</span>` : ''}</span></div>
+      <div class="tbl-wrap"><table class="dtbl">
+        <thead><tr><th>Matr.</th><th>Função</th><th>Nome</th><th style="text-align:center">Prev.</th><th style="text-align:center">Pres.</th><th>Situação</th><th>Pedido / área</th><th>Produto</th><th>Observação</th>${colEd}</tr></thead>
+        <tbody>${pos.map(efLinha).join('') || `<tr><td colspan="10" class="empty" style="padding:1rem">Sem posições nesta seção.</td></tr>`}
+        <tr class="ef-total"><td></td><td>TOTAL EFETIVO</td><td></td><td style="text-align:center">${c.prev}</td><td style="text-align:center">${c.pres}</td><td colspan="${EF.editando ? 5 : 4}"></td></tr></tbody>
+      </table></div></div>`;
+    // subtotais, como na planilha: caldeiraria (1.1–1.5) e componentes ferroviários (1.6.x)
+    const prox = EF.secoes[i + 1];
+    if (sec.bloco && (!prox || prox.bloco !== sec.bloco)){
+      const cb = efContar(efPosDe(EF.secoes.filter(x => x.bloco === sec.bloco)));
+      const nome = sec.bloco === 'CALDEIRARIA' ? 'TOTAL EFETIVO CALDEIRARIA (MOD)' : sec.bloco === 'MRS' ? 'TOTAL GERAL EFETIVO COMPONENTES FERROVIÁRIOS (MRS)' : 'TOTAL ' + sec.bloco;
+      html += `<div class="ef-sec"><div class="tbl-wrap" style="border-radius:var(--radius)"><table class="dtbl"><tbody><tr class="ef-total"><td>${esc(nome)}</td><td style="text-align:right">Previsto ${cb.prev}</td><td style="text-align:right;width:140px">Presente ${cb.pres}</td></tr></tbody></table></div></div>`;
+    }
+  });
+
+  html += `<div class="ef-resumo" style="margin-top:18px">
+    <div class="ef-card"><h4>OUTROS NÚMEROS DO DIA</h4><table>
+      ${EF_EXTRAS.map(([k, nome]) => `<tr><td>${esc(nome)}</td><td>${lancar ? `<input type="number" min="0" class="ef-in" style="width:80px;text-align:right" value="${EF.extras[k] ?? ''}" onchange="efSalvarExtra('${k}',this.value)">` : (EF.extras[k] ?? '—')}</td></tr>`).join('')}
+      <tr><td>Total administrativo (financeiro + DP + serviços gerais + compras)</td><td>${['financeiro', 'dp', 'servicos_gerais', 'compras'].reduce((a, k) => a + (Number(EF.extras[k]) || 0), 0)}</td></tr>
+    </table></div></div>`;
+  corpo.innerHTML = html;
+}
+
+async function efSalvar(posId, campo, valor){
+  const atual = EF.dia[posId] || {};
+  const reg = { data: EF.data, posicao_id: posId, situacao: atual.situacao || 'presente', pedido: atual.pedido ?? null, produto: atual.produto ?? null, observacao: atual.observacao ?? null, atualizado_em: new Date().toISOString() };
+  reg[campo] = valor === '' ? null : valor;
+  if (campo === 'situacao' && !valor) return;
+  const { data, error } = await sb.from('efetivo_dia').upsert(reg, { onConflict: 'data,posicao_id' }).select().single();
+  if (error){ showMsg('Não consegui salvar: ' + error.message, false); return; }
+  EF.dia[posId] = data;
+  efDesenhar();
+}
+
+async function efSalvarExtra(chave, valor){
+  const qtd = Math.max(0, parseInt(valor, 10) || 0);
+  const { error } = await sb.from('efetivo_extras').upsert({ data: EF.data, chave, qtd }, { onConflict: 'data,chave' });
+  if (error){ showMsg('Não consegui salvar: ' + error.message, false); return; }
+  EF.extras[chave] = qtd;
+  efDesenhar();
+}
+
+// cria o dia copiando o último dia lançado antes deste (situação, pedido, produto, observação; falta de ontem não vira falta de hoje)
+async function efCriarDia(){
+  const { data: ult } = await sb.from('efetivo_dia').select('data').lt('data', EF.data).order('data', { ascending: false }).limit(1);
+  const base = ult && ult[0] ? ult[0].data : null;
+  let antes = {};
+  if (base){
+    const { data } = await sb.from('efetivo_dia').select('*').eq('data', base);
+    (data || []).forEach(r => antes[r.posicao_id] = r);
+  }
+  const linhas = EF.posicoes.filter(p => p.tipo !== 'maquina').map(p => {
+    const a = antes[p.id] || {};
+    return { data: EF.data, posicao_id: p.id, situacao: p.tipo === 'vaga' ? 'ausente' : (a.situacao && a.situacao !== 'ausente' ? a.situacao : 'presente'),
+             pedido: a.pedido ?? null, produto: a.produto ?? null, observacao: a.observacao ?? null };
+  });
+  const { error } = await sb.from('efetivo_dia').upsert(linhas, { onConflict: 'data,posicao_id', ignoreDuplicates: true });
+  if (error){ showMsg('Não consegui criar o dia: ' + error.message, false); return; }
+  if (base){
+    const { data: ex } = await sb.from('efetivo_extras').select('chave, qtd').eq('data', base);
+    if (ex && ex.length) await sb.from('efetivo_extras').upsert(ex.map(e => ({ data: EF.data, chave: e.chave, qtd: e.qtd })), { onConflict: 'data,chave', ignoreDuplicates: true });
+  }
+  showMsg(base ? `Dia criado a partir de ${efBR(base)}. Ajuste as ausências.` : 'Dia criado. Marque as ausências.', true);
+  await efCarregar();
+}
+
+/* ── editar as posições (só admin) ── */
+async function efpAbrir(id, secaoId){
+  const p = id ? EF.posicoes.find(x => x.id === id) : null;
+  EF.posEdit = p || { id: null };
+  document.getElementById('efPosTitulo').textContent = p ? 'Editar posição' : 'Nova posição';
+  document.getElementById('efpSecao').innerHTML = EF.secoes.map(s => `<option value="${s.id}"${s.id === (p ? p.secao_id : secaoId) ? ' selected' : ''}>${esc(s.codigo)} — ${esc(s.nome)}</option>`).join('');
+  document.getElementById('efpFuncao').value = p ? p.funcao : '';
+  document.getElementById('efpTipo').value = p ? p.tipo : 'pessoa';
+  const sec = p ? p.secao_id : secaoId;
+  const ordens = EF.posicoes.filter(x => x.secao_id === sec).map(x => x.ordem);
+  document.getElementById('efpOrdem').value = p ? p.ordem : (ordens.length ? Math.max(...ordens) + 1 : 1);
+  document.getElementById('efpRemover').style.display = p ? '' : 'none';
+  const { data } = await sb.from('colaboradores').select('matricula, nome, ativo').order('nome');
+  document.getElementById('efpColab').innerHTML = `<option value="">— sem colaborador —</option>` +
+    (data || []).filter(c => c.ativo || (p && c.matricula === p.matricula)).map(c => `<option value="${esc(c.matricula)}"${p && p.matricula === c.matricula ? ' selected' : ''}>${esc(c.nome)} (${esc(c.matricula)})</option>`).join('');
+  efpTipoMudou();
+  abrirModal('ovEfPos');
+}
+function efpTipoMudou(){
+  document.getElementById('efpColabWrap').style.display = document.getElementById('efpTipo').value === 'pessoa' ? '' : 'none';
+}
+async function efpSalvar(){
+  const tipo = document.getElementById('efpTipo').value;
+  const funcao = document.getElementById('efpFuncao').value.trim();
+  if (!funcao){ showMsg('Informe a função (ou o nome da máquina).', false); return; }
+  const reg = {
+    secao_id: Number(document.getElementById('efpSecao').value), funcao, tipo,
+    matricula: tipo === 'pessoa' ? (document.getElementById('efpColab').value || null) : null,
+    ordem: parseInt(document.getElementById('efpOrdem').value, 10) || 1,
+  };
+  const q = EF.posEdit && EF.posEdit.id ? sb.from('efetivo_posicoes').update(reg).eq('id', EF.posEdit.id) : sb.from('efetivo_posicoes').insert(reg);
+  const { error } = await q;
+  if (error){ showMsg('Não consegui salvar a posição: ' + error.message, false); return; }
+  fecharModal('ovEfPos');
+  showMsg('Posição salva.', true);
+  await efCarregar();
+}
+async function efpRemover(){
+  if (!EF.posEdit || !EF.posEdit.id) return;
+  if (!confirm('Remover esta posição da lista? O histórico dos dias anteriores é mantido.')) return;
+  const { error } = await sb.from('efetivo_posicoes').update({ ativo: false }).eq('id', EF.posEdit.id);
+  if (error){ showMsg('Não consegui remover: ' + error.message, false); return; }
+  fecharModal('ovEfPos');
+  showMsg('Posição removida da lista.', true);
+  await efCarregar();
+}
+
+/* ── Excel no formato da planilha (colunas: matrícula, função, nome, previsto, presente, pedido, produto) ── */
+async function efExportarExcel(){
+  if (!EF.posicoes.length){ showMsg('Não há posições para exportar.', false); return; }
+  const AZUL_ESCURO = 'FF1A4FA0', AZUL_CLARO = 'FFDCE6F1';
+  const fino = { style: 'thin', color: { argb: 'FF000000' } };
+  const borda = { top: fino, left: fino, bottom: fino, right: fino };
+  const fundo = (cell, argb) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb } }; };
+  const [yy, mm, dd] = EF.data.split('-');
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet(`EFETIVO ${dd}-${mm}-${yy.slice(2)}`);
+  const LARG = [11, 40, 36, 13, 13, 32, 26];
+  ws.columns = LARG.map(w => ({ width: w }));
+  for (let r = 1; r <= 4; r++) ws.getRow(r).height = 19;
+  ws.mergeCells(1, 3, 2, 7);
+  const t = ws.getCell(1, 3);
+  t.value = `EFETIVO — OCUPAÇÃO FÁBRICA MDE  ${dd}-${mm}-${yy}`;
+  t.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
+  t.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+  for (let r = 1; r <= 2; r++) for (let c = 3; c <= 7; c++) fundo(ws.getCell(r, c), AZUL_ESCURO);
+  ws.mergeCells(3, 3, 4, 7);
+  const sub = ws.getCell(3, 3);
+  sub.value = `Emitido em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+  sub.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF1F2937' } };
+  sub.alignment = { vertical: 'middle', horizontal: 'center' };
+  for (let r = 3; r <= 4; r++) for (let c = 3; c <= 7; c++) fundo(ws.getCell(r, c), AZUL_CLARO);
+  try {
+    const resp = await fetch('assets/logo-mde.png');
+    const buf = await resp.arrayBuffer();
+    const larguraReg = (LARG[0] + LARG[1]) * 7 + 10, alturaReg = 4 * 19 * 96 / 72;
+    const dim = await new Promise(ok => { const im = new Image(); im.onload = () => ok({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => ok(null); im.src = URL.createObjectURL(new Blob([buf], { type: 'image/png' })); });
+    const razao = dim && dim.h ? dim.w / dim.h : 2.3;
+    let h = alturaReg - 10, w = h * razao;
+    if (w > larguraReg - 10){ w = larguraReg - 10; h = w / razao; }
+    const logoId = wb.addImage({ buffer: buf, extension: 'png' });
+    ws.addImage(logoId, { tl: { col: ((larguraReg - w) / 2) / (larguraReg / 2), row: ((alturaReg - h) / 2) / (alturaReg / 4) }, ext: { width: w, height: h } });
+  } catch (e) { console.warn('Não carreguei a logo da MDE:', e); }
+
+  let lin = 6;
+  const nl = (valores, opc = {}) => {
+    const row = ws.getRow(lin++);
+    valores.forEach((v, i) => { row.getCell(i + 1).value = v; });
+    for (let c = 1; c <= 7; c++){
+      const cell = row.getCell(c);
+      cell.border = borda;
+      cell.font = { name: 'Calibri', size: 11, bold: !!opc.negrito, color: opc.branco ? { argb: 'FFFFFFFF' } : undefined };
+      cell.alignment = { vertical: 'middle', horizontal: (c === 2 || c === 3 || c === 6 || c === 7) && !opc.centro ? 'left' : 'center', wrapText: true };
+      if (opc.fundo) fundo(cell, opc.fundo);
+    }
+    return row;
+  };
+  const texto = p => {
+    const d = EF.dia[p.id] || {};
+    if (p.tipo === 'vaga') return [d.observacao || '', ''];
+    const s = d.situacao;
+    if (s === 'ausente') return ['AUSENTE', d.observacao || ''];
+    if (s === 'ferias') return ['FÉRIAS', d.observacao || ''];
+    if (s === 'afastamento') return ['AFASTAMENTO MÉDICO', d.observacao || ''];
+    if (s === 'obra') return ['AUSENTE', 'DESLOGADO P/ OBRA'];
+    return [d.pedido || '', d.produto || ''];
+  };
+  EF.secoes.forEach((sec, i) => {
+    const pos = EF.posicoes.filter(p => p.secao_id === sec.id);
+    const c = efContar(pos);
+    const cab = nl([`${sec.codigo} - ${sec.nome}`, '', '', '', '', '', ''], { negrito: true, branco: true, fundo: AZUL_ESCURO, centro: true });
+    ws.mergeCells(cab.number, 1, cab.number, 7);
+    nl(['MATRÍCULA', 'FUNÇÃO', 'NOME', 'QTDE PREVISTA', 'QTDE PRESENTE', 'PEDIDO', 'PRODUTO'], { negrito: true, fundo: AZUL_CLARO });
+    pos.forEach(p => {
+      const [a, b] = texto(p);
+      if (p.tipo === 'maquina') nl(['', p.funcao, '', '', '', '', '']);
+      else if (p.tipo === 'vaga') nl(['', p.funcao, 'VAGA EM ABERTO', 1, 0, a, b]);
+      else nl([p.matricula ? Number(p.matricula) || p.matricula : '', p.funcao, p.colaboradores?.nome || '', 1, EF.dia[p.id]?.situacao === 'presente' ? 1 : 0, a, b]);
+    });
+    nl(['', 'TOTAL EFETIVO', '', c.prev, c.pres, '', ''], { negrito: true, fundo: AZUL_CLARO });
+    lin++;
+    const prox = EF.secoes[i + 1];
+    if (sec.bloco && (!prox || prox.bloco !== sec.bloco)){
+      const cb = efContar(efPosDe(EF.secoes.filter(x => x.bloco === sec.bloco)));
+      nl(['', sec.bloco === 'CALDEIRARIA' ? 'TOTAL EFETIVO CALDEIRARIA (MOD)' : 'TOTAL GERAL EFETIVO COMPONENTES FERROVIÁRIOS (MRS)', '', cb.prev, cb.pres, '', ''], { negrito: true, fundo: AZUL_CLARO });
+      lin++;
+    }
+    if (!prox || prox.grupo !== sec.grupo){
+      const cg = efContar(efPosDe(EF.secoes.filter(x => x.grupo === sec.grupo)));
+      nl(['', sec.grupo === 'MOD' ? 'TOTAL EFETIVO PRESENTE MÃO DE OBRA DIRETA (MOD)' : 'TOTAL EFETIVO — MÃO DE OBRA INDIRETA (MOI)', '', cg.prev, cg.pres, '', ''], { negrito: true, fundo: AZUL_ESCURO, branco: true });
+      lin++;
+    }
+  });
+  const mod = efContar(efPosDe(EF.secoes.filter(s => s.grupo === 'MOD'))), moi = efContar(efPosDe(EF.secoes.filter(s => s.grupo === 'MOI')));
+  const cab2 = nl(['EFETIVO GERAL PREVISTO MDE', '', 'PREVISTO', 'PRESENTE', 'AUSENTE', 'FÉRIAS / AFASTAMENTO', 'EM OBRA / VAGAS'], { negrito: true, fundo: AZUL_CLARO });
+  ws.mergeCells(cab2.number, 1, cab2.number, 2);
+  [['TOTAL EFETIVO DIRETO (MOD)', mod], ['TOTAL EFETIVO INDIRETO (MOI)', moi]].forEach(([nome, c]) => {
+    const r = nl([nome, '', c.prev, c.pres, c.aus, `${c.fer} / ${c.afa}`, `${c.obra} / ${c.vagas}`], { negrito: true });
+    ws.mergeCells(r.number, 1, r.number, 2);
+  });
+  const r3 = nl(['TOTAL EFETIVO FÁBRICA MDE (MOD + MOI)', '', mod.prev + moi.prev, mod.pres + moi.pres, mod.aus + moi.aus, `${mod.fer + moi.fer} / ${mod.afa + moi.afa}`, `${mod.obra + moi.obra} / ${mod.vagas + moi.vagas}`], { negrito: true, fundo: AZUL_CLARO });
+  ws.mergeCells(r3.number, 1, r3.number, 2);
+  lin++;
+  EF_EXTRAS.forEach(([k, nome]) => { const r = nl([nome, '', EF.extras[k] ?? 0, '', '', '', ''], {}); ws.mergeCells(r.number, 1, r.number, 2); });
+  const rt = nl(['TOTAL ADMINISTRATIVO', '', ['financeiro', 'dp', 'servicos_gerais', 'compras'].reduce((a, k) => a + (Number(EF.extras[k]) || 0), 0), '', '', '', ''], { negrito: true, fundo: AZUL_CLARO });
+  ws.mergeCells(rt.number, 1, rt.number, 2);
+
+  ws.views = [{ state: 'frozen', ySplit: 5 }];
+  ws.pageSetup = { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  const buffer = await wb.xlsx.writeBuffer();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  a.download = `EFETIVO_FABRICA_MDE_${EF.data}.xlsx`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  showMsg('Excel do efetivo gerado.', true);
 }
 
 /* ══════════════════════════ QUIOSQUE ══════════════════════════ */
