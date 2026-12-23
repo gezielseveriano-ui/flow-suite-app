@@ -1542,7 +1542,7 @@ async function sincronizarItensPCP(desenho, posicoesAtuais){
 
   const { data: itensExistentes, error: errBusca } = await sb
     .from('itens')
-    .select('id, posicao_engenharia, status_expedicao')
+    .select('*')   // '*' de propósito: traz setor_manual quando existir (sql/101) sem quebrar antes dele
     .eq('desenho_engenharia_id', desenho.id)
     .order('id');
   if (errBusca) throw errBusca;
