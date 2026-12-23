@@ -543,24 +543,49 @@ async function buscarPorDesenho(){
   if (!termo){ res.innerHTML = ''; return; }
   res.innerHTML = `<div class="empty">Buscando...</div>`;
 
-  const { data, error } = await sb
-    .from('itens')
-    .select('*, pedidos(id, numero_pedido, cliente, equipamento)')
-    .or(`desenho.ilike.%${termo}%,desenho_cliente.ilike.%${termo}%,tag.ilike.%${termo}%,remessa.ilike.%${termo}%`)
-    .order('created_at', { ascending: false })
-    .limit(30);
+  const [{ data, error }, { data: forns }] = await Promise.all([
+    sb.from('itens')
+      .select('*, pedidos(id, numero_pedido, cliente, equipamento)')
+      .or(`desenho.ilike.%${termo}%,desenho_cliente.ilike.%${termo}%,tag.ilike.%${termo}%,remessa.ilike.%${termo}%`)
+      .order('created_at', { ascending: false })
+      .limit(1000),
+    sb.from('fornecedores_producao').select('id, nome'),
+  ]);
 
   if (error){ res.innerHTML = `<div class="empty">Erro: ${esc(error.message)}</div>`; return; }
   if (!data.length){ res.innerHTML = `<div class="empty">Nenhum item encontrado.</div>`; return; }
 
+  // Um desenho tem várias posições (letras/tags): agrupa por pedido + desenho + remessa + setor.
+  // Setor = o fornecedor terceirizado (ex.: AXION), quando o item foi atribuído a um; senão o setor do próprio item.
+  const nomeForn = {};
+  (forns || []).forEach(f => { nomeForn[f.id] = f.nome; });
+  const grupos = new Map();
+  data.forEach(it => {
+    const forn = it.fornecedor_producao_id ? nomeForn[it.fornecedor_producao_id] : null;
+    const setor = forn || it.produto || '';
+    const k = [it.pedido_id, it.desenho, it.remessa || '', setor].join('|');
+    if (!grupos.has(k)) grupos.set(k, { it, setor, forn, n: 0, qtd: 0 });
+    const g = grupos.get(k);
+    g.n++;
+    g.qtd += Number(it.quantidade) || 0;
+  });
+  const lista = [...grupos.values()].sort((a, b) =>
+    String(a.it.pedidos?.numero_pedido).localeCompare(String(b.it.pedidos?.numero_pedido), 'pt', { numeric: true })
+    || String(a.it.desenho).localeCompare(String(b.it.desenho), 'pt', { numeric: true })
+    || Number(a.it.remessa || 0) - Number(b.it.remessa || 0));
+
   res.innerHTML = `
-    <div style="font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--text2);margin-bottom:.75rem">Resultados da busca</div>
-    <div class="grid" style="margin-bottom:1.5rem">${data.map(it => `
-    <div class="card" onclick='abrirResultadoBusca(${JSON.stringify(it).replace(/'/g, "&#39;")})'>
+    <div style="font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--text2);margin-bottom:.75rem">Resultados da busca — ${lista.length} ${lista.length === 1 ? 'resultado' : 'resultados'}</div>
+    <div class="grid" style="margin-bottom:1.5rem">${lista.map(g => {
+      const it = g.it;
+      const item = { ...it, produto: g.setor };   // abre o setor/fornecedor certo (AXION abre a caixa AXION, não a ESTRUTURA)
+      return `
+    <div class="card" onclick='abrirResultadoBusca(${JSON.stringify(item).replace(/'/g, "&#39;")})'>
       <div class="card-title">${esc(it.desenho || '(sem desenho)')}</div>
       <div class="card-sub">${esc(it.descricao || '')}${it.desenho_cliente ? ' · Cliente: ' + esc(it.desenho_cliente) : ''}</div>
-      <div class="card-sub2">Pedido ${esc(it.pedidos?.numero_pedido)} · ${esc(it.tag)}${it.remessa ? ' · Remessa ' + esc(it.remessa) : ''} · ${esc(it.produto)}</div>
-    </div>`).join('')}</div>`;
+      <div class="card-sub2"><b>Pedido ${esc(it.pedidos?.numero_pedido)}</b> · <b>Remessa ${esc(it.remessa || '—')}</b> · <b>Setor ${esc(g.setor || '—')}</b>${g.forn && it.produto ? ' (' + esc(it.produto) + ')' : ''}</div>
+      <div class="card-sub2">${g.n} ${g.n === 1 ? 'posição' : 'posições'}${it.tag ? ' · ' + esc(it.tag) : ''}</div>
+    </div>`; }).join('')}</div>`;
 }
 
 function abrirResultadoBusca(item){
