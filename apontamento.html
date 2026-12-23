@@ -608,8 +608,19 @@ function selecionarPedido(p){
 // cadastrado em Fornecedores e Capacidade, não só um; mesma regra usada no
 // Dashboard (chaveSetorOuFornecedor).
 async function buscarChaveDosItens(pedidoId){
+  // O Supabase devolve no máximo 1000 linhas por consulta; pedido grande (P-198 tem mais de 1400 itens) ficava
+  // cortado e os itens do fim da lista sumiam das caixas de setor/fornecedor. Por isso lê em páginas de 1000.
+  const lerItensLeves = async () => {
+    let todos = [];
+    for (let de = 0; ; de += 1000){
+      const r = await sb.from('itens').select('id, produto, fornecedor_producao_id').eq('pedido_id', pedidoId).order('id').range(de, de + 999);
+      if (r.error) return { data: null, error: r.error };
+      todos = todos.concat(r.data);
+      if (r.data.length < 1000) return { data: todos, error: null };
+    }
+  };
   const [{ data: leves, error }, { data: fornecedores }] = await Promise.all([
-    sb.from('itens').select('id, produto, fornecedor_producao_id').eq('pedido_id', pedidoId),
+    lerItensLeves(),
     sb.from('fornecedores_producao').select('id, nome'),
   ]);
   const nomeFornecedorPorId = {};
