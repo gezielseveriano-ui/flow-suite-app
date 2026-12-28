@@ -451,7 +451,7 @@ async function init(){
     document.getElementById('tabRelatorios').style.display = '';
     document.getElementById('tabEfetivo').style.display = '';
   }
-  if (AUTH.perfil === 'admin'){
+  if (AUTH.perfil === 'admin' || AUTH.perfil === 'producao'){
     document.getElementById('tabColaboradores').style.display = '';
     document.getElementById('tabAtividades').style.display = '';
     document.getElementById('tabSetores').style.display = '';
