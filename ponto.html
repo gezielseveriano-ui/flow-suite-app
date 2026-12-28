@@ -506,7 +506,7 @@ const EF_AREAS = ['MRS', 'COORDENAÇÃO', 'FÁBRICA', 'ALMOXARIFADO', 'EXPEDIÇ�
 let EF = { data: null, secoes: [], posicoes: [], dia: {}, extras: {}, pedidos: [], editando: false, posEdit: null };
 
 const efPodeLancar = () => AUTH.perfil === 'admin' || AUTH.perfil === 'producao';
-const efPodeEstrutura = () => AUTH.perfil === 'admin';
+const efPodeEstrutura = () => ['admin', 'producao'].includes(AUTH.perfil);
 const efHoje = () => new Date().toLocaleDateString('sv-SE');   // aaaa-mm-dd no horário local
 const efBR = d => d.split('-').reverse().join('/');
 
