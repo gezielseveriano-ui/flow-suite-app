@@ -2519,7 +2519,7 @@ async function renderItensOcProt(linhaId){
       CACHE_ITENS_OC[oc] = data || [];
     }
     const its = CACHE_ITENS_OC[oc];
-    const { l } = linhaProtPorId(linhaId);
+    const { p, l } = linhaProtPorId(linhaId);
     const certs = (l && l.certificados_mp) || [];
     // certificado ligado a cada material (sql/100); sem a tabela, a lista segue sem a coluna
     const links = {};
@@ -2543,10 +2543,37 @@ async function renderItensOcProt(linhaId){
       <tbody>${its.map(i => `<tr${daNf(i) ? ' style="font-weight:600"' : ''}><td>${i.sc}</td><td>${i.item_seq}</td><td>${esc(i.codigo_produto || '')}</td><td>${esc(i.descricao || '')}</td><td class="r">${Number(i.quantidade_solicitada).toLocaleString('pt-BR')}</td><td class="r">${Number(i.quantidade_recebida).toLocaleString('pt-BR')}</td><td>${esc(i.nf || '')}</td>${CERT_ITEM_ON ? celCert(i) : ''}</tr>`).join('')}</tbody></table>
       <datalist id="dlCert${linhaId}">${certs.map(c => `<option value="${esc(c.numero)}">`).join('')}</datalist>
       <div class="prot-dica" style="margin-top:4px">Itens da O.C. ${esc(oc)} (em negrito, os recebidos nesta NF ${esc(nf)}).${CERT_ITEM_ON ? ' Digite em cada material o nº do certificado dele — pode escolher um dos já lançados na NF ou digitar um novo.' : (CERT_MP_ON ? ' Para ligar o certificado a cada material falta rodar o sql/100 no Supabase.' : '')}</div>`
-      : `<span class="prot-dica">Nenhum item encontrado para a O.C. ${esc(oc)} (NF lançada à mão?).</span>`;
+      : `<span class="prot-dica">Nenhum item encontrado para a O.C. ${esc(oc)} (serviço ou NF lançada à mão).</span>${CERT_MP_ON ? blocoCertSemItem(linhaId, p, certs) : ''}`;
   } catch (err){
     td.innerHTML = '<span class="prot-dica">Erro ao buscar os itens: ' + esc(err.message) + '</span>';
   }
+}
+
+// O.C. sem material (serviço, NF à mão): o certificado fica ligado à NF/O.C. da linha do protocolo,
+// igual aos demais (a Qualidade vê o nº, a O.C., a NF e o pedido); só não há descrição de material para ligar.
+function blocoCertSemItem(linhaId, p, certs){
+  const chips = certs.map(c => `<span class="cert-chip ${esc(c.leitura_status)}">${esc(c.numero)}${PODE_CERT ? ` <a onclick="removerCertSemItem(${p.id}, ${linhaId}, ${c.id})" title="Tirar este certificado">✕</a>` : ''}</span>`).join('');
+  const entrada = PODE_CERT ? `<input class="edit-input txt" id="certSemItem${linhaId}" placeholder="+ nº do certificado (vários: separe por vírgula)" style="min-width:260px" onchange="vincularCertSemItem(${linhaId})">` : '';
+  return `<div style="margin-top:8px;white-space:nowrap"><span class="prot-dica" style="margin-right:6px">Nº do certificado desta NF:</span>${chips}${entrada}</div>`;
+}
+async function vincularCertSemItem(linhaId){
+  const el = document.getElementById('certSemItem' + linhaId);
+  const nums = numerosCertificado(el && el.value);
+  if (!nums.length) return;
+  const { p, l } = linhaProtPorId(linhaId);
+  if (!l) return;
+  if (!l.certificados_mp) l.certificados_mp = [];
+  try {
+    const novos = nums.filter(n => !l.certificados_mp.some(c => String(c.numero).trim().toLowerCase() === n.toLowerCase()));
+    const r = novos.length ? await gravarCertificadosLinha(l, novos) : { ok: 0, dup: 0 };
+    renderDetalheProtocolo(p.id); await toggleItensOcProt(linhaId);
+    showMsg(r.ok ? `${r.ok} certificado(s) lançado(s) na NF ${l.nf}.${r.dup ? ' ' + r.dup + ' já existia(m).' : ''}` : 'Esse certificado já estava lançado nesta NF.', !!r.ok);
+  } catch (e){ showMsg('Erro ao lançar o certificado: ' + e.message, false); }
+}
+async function removerCertSemItem(protId, linhaId, certId){
+  await removerCertProt(protId, linhaId, certId);
+  const tr = document.getElementById('ocItens' + linhaId);
+  if (tr && tr.style.display === 'none') await toggleItensOcProt(linhaId);
 }
 
 // digitou o nº do certificado na linha de um material: usa o certificado da NF (ou cria, se for novo) e liga ao material
